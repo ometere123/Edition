@@ -21,6 +21,15 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
       - run: node scripts/smoke-production.mjs --probe-provider --probe-rpc --require-balances
+      - name: Verify the public Edition release
+        if: github.ref == 'refs/heads/main'
+        run: node scripts/verify-public-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && always()
+        with:
+          name: public-edition-browser
+          path: test-results/production/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
