@@ -36,7 +36,8 @@ The release workflow includes an unauthenticated Chromium walkthrough against th
 - **Settlement:** Helius simulation spend, escrow credit and escrow owner reconcile with the quoted cost, fee and budget.
 - **Expiry:** the chain confirms the blockhash is valid and `lastValidBlockHeight` is within 300 blocks.
 - **Execution context:** small plain data whose every address is an account of the decoded transaction.
-- **Instruction arguments:** decoded and compared with side, contracts, protected price and deposit. Jupiter does not document this layout, so it is **unpinned**. Until it is pinned from genuine samples, browser quotes are limited to unsigned review and cannot become executable.
+- **Instruction arguments, market identity and context shape:** each is decoded or compared against provider evidence at a pinned location (the provider's `conditionId` or per-side token ID, the program-owned account state written by the simulation, the exact context key set). Jupiter does not document these layouts, so all three are **unpinned**. Until each is pinned from controlled single-parameter samples, browser quotes are limited to the owner's unsigned review and cannot become executable.
+- **Failure visibility:** the Jupiter HTTP status and request ID are shown from the browser's own response, independent of any later Worker rejection. The owner diagnostic also survives Worker failures after decoding, and never contains transaction bytes.
 
 **Verified here.** 12/12 automated checks, production build, and a real Chromium run under Edition's production origin that completed the cross-origin POST and read the JSON error and gateway request ID. This build network is itself classified as a restricted region by Jupiter, so it correctly still receives `unsupported_region`. Acceptance from a permitted network is the one remaining check and is described in [Deployment](DEPLOYMENT.md#mainnet-acceptance).
 

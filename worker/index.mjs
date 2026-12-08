@@ -17,11 +17,14 @@ import {
 } from "./domain.mjs";
 
 import {
+  bindContextSchema,
+  bindIdentity,
   bindInstruction,
   checkContext,
   checkEconomics,
   checkExpiry,
   checkSettlement,
+  diagnostic,
   providerRequestId,
 } from "./quote-evidence.mjs";
 import {
@@ -767,7 +770,9 @@ async function prepareTrade(req, env, ctx) {
     context = null,
     thesis = null,
     clientQuote = false,
-    requestId = null;
+    requestId = null,
+    chosen = null,
+    sideIsYes = null;
   if (!["buy", "sell", "claim"].includes(action)) fail("Unknown trade action.");
   if (action === "buy") {
     const trading = await upstream(env, "/trading-status");
@@ -816,6 +821,8 @@ async function prepareTrade(req, env, ctx) {
       d = b.providerQuote;
       clientQuote = true;
       requestId = providerRequestId(b.providerRequestId);
+      chosen = m;
+      sideIsYes = b.isYes;
     } else {
       d = await upstream(env, "/orders", "POST", {
         ownerPubkey: wallet,
@@ -986,17 +993,28 @@ async function prepareTrade(req, env, ctx) {
       503,
       "rpc_unavailable",
     );
-  const inspection = await inspectTradeTransaction(d, {
-    action,
-    wallet,
-    summary,
-    rpc: async (method, params) =>
-      (await rpcRequest(helius, method, params, "helius"))?.value,
-  });
+  const capture = {};
+  let inspection;
+  try {
+    inspection = await inspectTradeTransaction(d, {
+      action,
+      wallet,
+      summary,
+      capture,
+      rpc: async (method, params) =>
+        (await rpcRequest(helius, method, params, "helius"))?.value,
+    });
+  } catch (error) {
+    // Owner-only diagnostics stay available when review fails after decoding.
+    if (clientQuote && quoteOnly)
+      error.details = { diagnostic: diagnostic({ market: chosen, isYes: sideIsYes, quote: d, capture, requestId }) };
+    throw error;
+  }
   const { accounts, instructionData, ...publicInspection } = inspection;
   summary = { ...summary, inspection: publicInspection };
   let evidence = null;
-  if (clientQuote) {
+  if (clientQuote)
+    try {
     const tip = (
       await rpcRequest(helius, "getBlockHeight", [{ commitment: "confirmed" }], "helius")
     )?.value;
@@ -1021,20 +1039,39 @@ async function prepareTrade(req, env, ctx) {
       amount: summary.depositAmount,
     });
     if (context !== null) checkContext(context, accounts);
-    evidence = bindInstruction(instructionData, {
+    const instructionBound = bindInstruction(instructionData, {
       isYes: b.isYes,
       contracts: contractsMicroValue(d),
       maxPrice: summary.maxPrice,
       deposit: summary.depositAmount,
     });
+    // Each binding is pinned from controlled samples. All must hold, and each
+    // fails closed while unpinned: inferred offsets alone never enable execution.
+    const identityBound = bindIdentity(
+      { instructionData, accounts: Object.fromEntries((capture.instructionKeys ?? []).map((key, i) => [i, capture.programAccounts?.find((a) => a.key === key)?.data])) },
+      chosen,
+      b.isYes,
+    );
+    const contextBound = context === null ? false : bindContextSchema(context);
+    evidence = {
+      verified: instructionBound.verified && identityBound && contextBound,
+      instruction: instructionBound.verified,
+      identity: identityBound,
+      context: contextBound,
+      diagnostic: diagnostic({ market: chosen, isYes: sideIsYes, quote: d, capture, requestId }),
+    };
     console.warn("Browser quote reviewed", requestId ?? "", evidence.verified);
     if (!quoteOnly && !evidence.verified)
       fail(
-        "Browser quotes cannot be executed until the Jupiter instruction layout is verified.",
+        "Browser quotes cannot be executed until the instruction layout, market identity and execution context are independently verified.",
         409,
         "layout_unverified",
       );
-  }
+    } catch (error) {
+      if (quoteOnly && !error.details)
+        error.details = { diagnostic: diagnostic({ market: chosen, isYes: sideIsYes, quote: d, capture, requestId }) };
+      throw error;
+    }
   const expires = now() + 60000;
   if (quoteOnly)
     return {
@@ -1570,6 +1607,7 @@ export default {
             message: e.status
               ? e.message
               : "Something went wrong. Please try again.",
+            ...(e.status && e.details ? { details: e.details } : {}),
           },
         },
         e.status || 500,

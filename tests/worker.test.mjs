@@ -221,7 +221,29 @@ test("Trading fixture enforces funding bounds, signer, eligibility, expiry, and 
   assert.equal(direct.data.summary.inspection.destination,escrow);
   assert.equal(direct.data.summary.inspection.accounts,undefined);
   assert.equal(direct.data.evidence.verified,false);
-  assert.equal(direct.data.evidence.dataHex,"96ed113d3bc07c34");
+  assert.deepEqual([direct.data.evidence.instruction,direct.data.evidence.identity,direct.data.evidence.context],[false,false,false]);
+  const diag=direct.data.evidence.diagnostic;
+  assert.equal(diag.providerRequestId,"Op393Zdp1yW4y0f_AUKlQ9fWWFJgxpHosUYhJ69_S6qv5eQI0Mw1DQ==");
+  assert.equal(diag.instruction.dataHex,"96ed113d3bc07c34");
+  assert.equal(diag.instruction.keys.length,13);
+  assert.equal(diag.market.id,body.marketId);
+  assert.deepEqual(diag.market.tokenIds,["10000","20000"]);
+  assert.equal(diag.quoted.contractsMicro,"11800000");
+  assert.equal(JSON.stringify(diag).includes(quote.transaction),false,"diagnostic must not carry transaction bytes");
+  // A later rejection must not lose the owner's diagnostic or the request ID.
+  escrowAmount="4000000";
+  const failed=await send("prepare",{...clientBody,providerRequestId:"Failing_Request_ID_0001=="},"NZ",true);
+  assert.equal(failed.status,409);
+  assert.equal(failed.data.error.details.diagnostic.providerRequestId,"Failing_Request_ID_0001==");
+  assert.equal(failed.data.error.details.diagnostic.instruction.dataHex,"96ed113d3bc07c34");
+  assert.equal(JSON.stringify(failed.data).includes(quote.transaction),false);
+  escrowAmount="5000000";
+  // Diagnostics are only for the owner's unsigned review, never executable mode.
+  env.TRADING_QUOTE_ONLY="false";env.TRADING_ENABLED="true";
+  escrowAmount="4000000";
+  assert.equal((await send("prepare",clientBody,"NZ",true)).data.error.details,undefined);
+  escrowAmount="5000000";
+  env.TRADING_ENABLED="false";env.TRADING_QUOTE_ONLY="true";
   assert.equal((await send("prepare",{...clientBody,providerRequestId:"bad id!"},"NZ",true)).data.summary.providerRequestId,null);
   assert.equal((await send("prepare",clientBody,"US",true)).status,403);
   env.TRADING_ENABLED="true";env.TRADING_QUOTE_ONLY="false";delete env.TRADE_TEST_WALLET;
@@ -304,6 +326,32 @@ test("Worker reads native SOL and exact USDC through the configured standard Hel
   const portfolio = (await app.request("/v1/portfolio", {token})).data;
   assert.deepEqual([portfolio.solLamports, portfolio.usdcMicros], [probe.solLamports, probe.usdcMicros]);
   assert.equal(calls.filter(method => method === "getGenesisHash").length, 1);
+});
+
+test("Market identity and context shape bind to provider evidence at pinned locations only",async()=>{
+  const {locateMarkers,bindIdentity,bindContextSchema}=await import("../worker/quote-evidence.mjs");
+  const market={id:"POLY-1",conditionId:"0x"+"ab".repeat(32),tokenIds:["258","259"]};
+  const word=(n,little)=>{const b=new Uint8Array(32);let v=BigInt(n);for(let i=0;i<32;i++,v>>=8n)b[little?i:31-i]=Number(v&255n);return b;};
+  const sample=new Uint8Array(120);
+  sample.set(Buffer.from("ab".repeat(32),"hex"),8);
+  sample.set(word("258",false),48);
+  const found=locateMarkers({instruction:sample},market,true);
+  assert.deepEqual(found.map(x=>[x.kind,x.offset]).sort(),[["conditionId",8],["tokenIdBE",48]]);
+  assert.equal(locateMarkers({instruction:sample},market,false).some(x=>x.kind==="tokenIdBE"),false);
+  // Unpinned identity never verifies.
+  assert.equal(bindIdentity({instructionData:sample,accounts:{}},market,true,null),false);
+  const spec={source:"instruction",offset:48,encoding:"tokenIdBE"};
+  assert.equal(bindIdentity({instructionData:sample,accounts:{}},market,true,spec),true);
+  assert.throws(()=>bindIdentity({instructionData:sample,accounts:{}},market,false,spec),{status:409});
+  assert.throws(()=>bindIdentity({instructionData:sample,accounts:{}},{...market,tokenIds:["999","998"]},true,spec),{status:409});
+  assert.throws(()=>bindIdentity({instructionData:new Uint8Array(10),accounts:{}},market,true,spec),{status:409});
+  const account={source:"account",account:5,offset:2,encoding:"conditionId"};
+  const owned=new Uint8Array(60);owned.set(Buffer.from("ab".repeat(32),"hex"),2);
+  assert.equal(bindIdentity({instructionData:sample,accounts:{5:owned}},market,true,account),true);
+  assert.throws(()=>bindIdentity({instructionData:sample,accounts:{}},market,true,account),{status:409});
+  assert.equal(bindContextSchema({a:1},null),false);
+  assert.equal(bindContextSchema({b:1,a:2},{keys:["a","b"]}),true);
+  assert.throws(()=>bindContextSchema({a:1,extra:2},{keys:["a","b"]}),{status:409});
 });
 
 test("Browser quote evidence binds instruction arguments, economics, settlement, expiry and context",async()=>{

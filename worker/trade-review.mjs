@@ -158,7 +158,7 @@ function walletTokenDiff(addresses, before, after, wallet) {
 
 export async function inspectTradeTransaction(
   quote,
-  { action, wallet, summary, rpc },
+  { action, wallet, summary, rpc, capture = {} },
 ) {
   const { message, blockhash } = wireTransaction(quote.transaction, wallet);
   const decoded = await decodeMessage(message, rpc);
@@ -194,6 +194,9 @@ export async function inspectTradeTransaction(
     );
   }
   const instruction = matches[0];
+  // Recorded before any RPC, so diagnostics survive a later simulation failure.
+  capture.instructionData = instruction.data;
+  capture.instructionKeys = instruction.keys;
   const discriminator = Array.from(instruction.data.slice(0, 8), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
@@ -259,6 +262,13 @@ export async function inspectTradeTransaction(
       "The unchanged unsigned transaction could not be simulated. Refresh the quote and check wallet funding.",
     );
   }
+  capture.programAccounts = addresses.flatMap((key, i) => {
+    const account = post.accounts[i];
+    return account?.owner === PREDICTION_PROGRAM && Array.isArray(account.data)
+      ? [{ key, data: Uint8Array.from(atob(account.data[0]), (c) => c.charCodeAt(0)) }]
+      : [];
+  });
+  capture.accounts = decoded.accounts.map((a) => a.key);
   const index = addresses.indexOf(destination);
   const settled = token(post.accounts[index]);
   if (

@@ -18,6 +18,10 @@ export function Trade({ request, onClose, onSubmitted }) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [accepted, setAccepted] = useState(false);
+  // What Jupiter itself answered to the browser. Kept apart from the Worker's
+  // later review, so it stays visible if simulation or validation then fails.
+  const [call, setCall] = useState(null),
+    [diag, setDiag] = useState(null);
   const [orderStatus, setOrderStatus] = useState(null),
     [remaining, setRemaining] = useState(0);
   const lock = useRef(false);
@@ -45,6 +49,8 @@ export function Trade({ request, onClose, onSubmitted }) {
     setBusy(true);
     setError("");
     setAccepted(false);
+    setCall(null);
+    setDiag(null);
     try {
       const body = buy
         ? {
@@ -61,12 +67,23 @@ export function Trade({ request, onClose, onSubmitted }) {
           }
         : { action: request.action, positionPubkey: request.position.pubkey };
       if (buy && status.data?.clientQuotes) {
-        const direct = await requestBuyQuote({
-          owner: wallet.session.wallet,
-          marketId: body.marketId,
-          isYes: body.isYes,
-          depositAmount: body.depositAmount,
-        });
+        let direct;
+        try {
+          direct = await requestBuyQuote({
+            owner: wallet.session.wallet,
+            marketId: body.marketId,
+            isYes: body.isYes,
+            depositAmount: body.depositAmount,
+          });
+        } catch (failure) {
+          setCall({
+            status: failure.status ?? null,
+            code: failure.code ?? "unreachable",
+            requestId: failure.requestId ?? null,
+          });
+          throw failure;
+        }
+        setCall({ status: direct.status, code: "ok", requestId: direct.requestId });
         body.providerQuote = direct.quote;
         body.providerRequestId = direct.requestId;
       }
@@ -76,7 +93,9 @@ export function Trade({ request, onClose, onSubmitted }) {
         body,
       });
       setTicket({ ...review, wallet: wallet.session.wallet });
+      setDiag(review.evidence?.diagnostic ?? null);
     } catch (failure) {
+      setDiag(failure.details?.diagnostic ?? null);
       setError(
         failure.requestId
           ? failure.message + " (Jupiter request " + failure.requestId + ")"
@@ -409,10 +428,36 @@ export function Trade({ request, onClose, onSubmitted }) {
           )}
         </WalletGate>
       )}
+      {call && (
+        <p className="notice">
+          Jupiter responded {call.status ? "HTTP " + call.status : "with no status"}
+          {call.code !== "ok" ? " (" + call.code + ")" : ""}
+          {call.requestId && (
+            <>
+              {" "}
+              · request ID <code className="rules">{call.requestId}</code>
+            </>
+          )}
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
+      )}
+      {diag && (status.data?.canQuote || activeTicket?.quoteOnly) && (
+        <details>
+          <summary>Owner diagnostic (no transaction included)</summary>
+          <button
+            className="button secondary"
+            onClick={() =>
+              navigator.clipboard?.writeText(JSON.stringify(diag, null, 2))
+            }
+          >
+            Copy diagnostic JSON
+          </button>
+          <pre className="rules">{JSON.stringify(diag, null, 2)}</pre>
+        </details>
       )}
     </Dialog>
   );

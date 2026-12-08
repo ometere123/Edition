@@ -11,6 +11,15 @@ import { fail } from "./domain.mjs";
 //                       maxPrice:{offset,type:"u64"}, deposit:{offset,type:"u64"} } }
 export const CREATE_ORDER_LAYOUT = null;
 
+// Where Jupiter's program records the provider market and side, pinned only from
+// controlled samples. Source is the instruction data or the program-owned
+// account written by the simulation. Null until pinned (fail closed).
+//   { source:"instruction"|"account", account:<instruction key index>, offset,
+//     encoding:"conditionId"|"tokenIdBE"|"tokenIdLE", bySide:true|false }
+export const MARKET_IDENTITY = null;
+// Exact key set of the execution context, pinned from controlled samples.
+export const CONTEXT_SCHEMA = null;
+
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const REQUEST_ID = /^[A-Za-z0-9_\-+/=]{8,200}$/;
 const PRICE_TOLERANCE_BPS = 2000n;
@@ -114,4 +123,108 @@ export function bindInstruction(data, expected, layout = CREATE_ORDER_LAYOUT) {
       reject("The instruction arguments do not match the reviewed order.");
   }
   return { verified: true, dataHex, length: data.length };
+}
+
+const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const fromHex = (h) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
+const word = (decimal, little) => {
+  let n = BigInt(decimal);
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 32; i++, n >>= 8n) out[little ? i : 31 - i] = Number(n & 255n);
+  return out;
+};
+
+// Provider-side identifiers for a market and side, from the Worker's own fetch.
+function identityBytes(market, isYes, encoding) {
+  if (encoding === "conditionId" && market.conditionId) return fromHex(market.conditionId.slice(2));
+  const token = market.tokenIds?.[isYes ? 0 : 1];
+  if (!token) return null;
+  if (encoding === "tokenIdBE") return word(token, false);
+  if (encoding === "tokenIdLE") return word(token, true);
+  return null;
+}
+
+function find(haystack, needle) {
+  if (!needle?.length) return -1;
+  outer: for (let i = 0; i + needle.length <= haystack.length; i++) {
+    for (let j = 0; j < needle.length; j++) if (haystack[i + j] !== needle[j]) continue outer;
+    return i;
+  }
+  return -1;
+}
+
+// Report where the provider's own market identifiers occur, to pin identity
+// from controlled samples. Pure observation; it authorizes nothing.
+export function locateMarkers(sources, market, isYes) {
+  const found = [];
+  const ascii = new TextEncoder().encode(market.id);
+  for (const [source, data] of Object.entries(sources)) {
+    const probes = [
+      ["conditionId", identityBytes(market, isYes, "conditionId")],
+      ["tokenIdBE", identityBytes(market, isYes, "tokenIdBE")],
+      ["tokenIdLE", identityBytes(market, isYes, "tokenIdLE")],
+      ["otherSideTokenBE", market.tokenIds?.[isYes ? 1 : 0] ? word(market.tokenIds[isYes ? 1 : 0], false) : null],
+      ["marketIdAscii", ascii],
+    ];
+    for (const [kind, needle] of probes) {
+      const offset = needle ? find(data, needle) : -1;
+      if (offset >= 0) found.push({ source, kind, offset });
+    }
+  }
+  return found;
+}
+
+// Market and side must equal provider evidence at the pinned location.
+export function bindIdentity({ instructionData, accounts }, market, isYes, spec = MARKET_IDENTITY) {
+  if (!spec) return false;
+  const haystack = spec.source === "instruction" ? instructionData : accounts?.[spec.account];
+  const expected = identityBytes(market, isYes, spec.encoding);
+  if (!haystack || !expected || spec.offset + expected.length > haystack.length)
+    reject("Market identity could not be read from the transaction.");
+  for (let i = 0; i < expected.length; i++)
+    if (haystack[spec.offset + i] !== expected[i])
+      reject("The transaction market or side does not match the provider market.");
+  return true;
+}
+
+export function bindContextSchema(context, schema = CONTEXT_SCHEMA) {
+  if (!schema) return false;
+  const keys = Object.keys(context).sort().join(",");
+  if (keys !== [...schema.keys].sort().join(","))
+    reject("The execution context does not have the verified shape.");
+  return true;
+}
+
+// Raw material for an owner-only diagnostic: no transaction bytes, only the
+// single Prediction instruction's data, its account keys, the program-owned
+// account state the simulation wrote, and the execution context.
+export function diagnostic({ market, isYes, quote, capture, requestId }) {
+  const accounts = capture.programAccounts ?? [];
+  const sources = { instruction: capture.instructionData ?? new Uint8Array() };
+  for (const account of accounts) sources["account:" + account.key] = account.data;
+  return {
+    providerRequestId: requestId,
+    market: { id: market.id, conditionId: market.conditionId, tokenIds: market.tokenIds, isYes },
+    quoted: {
+      cost: quote.order?.orderCostUsd,
+      fee: quote.order?.estimatedTotalFeeUsd,
+      maxPrice: quote.order?.maxBuyPriceUsd,
+      contractsMicro: quote.order?.contractsMicro,
+      payout: quote.order?.payoutUsd,
+      order: quote.order?.orderPubkey,
+      position: quote.order?.positionPubkey,
+      escrow: quote.order?.orderAtaPubkey,
+    },
+    instruction: capture.instructionData
+      ? { dataHex: hex(capture.instructionData.slice(0, 256)), length: capture.instructionData.length, keys: capture.instructionKeys }
+      : null,
+    context: quote.execution?.context ?? null,
+    programAccounts: accounts.map((a) => ({
+      key: a.key,
+      instructionIndex: (capture.instructionKeys ?? []).indexOf(a.key),
+      length: a.data.length,
+      dataHex: hex(a.data.slice(0, 512)),
+    })),
+    markers: locateMarkers(sources, market, isYes),
+  };
 }

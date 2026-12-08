@@ -44,6 +44,7 @@ export function testWorker() {
   const markets = ["A","B"].map((letter,i)=>({
     marketId:"POLY-TEST-"+letter, eventId:"POLY-TEST-E"+letter, title:"Fixture question "+letter+"?",
     provider:"polymarket",status:"open",result:null,closeTime:closeAt,rulesPrimary:"Fixture-only resolution rules.",
+    conditionId:"0x"+String(i+1).repeat(64),clobTokenIds:["1000"+i,"2000"+i],
     pricing:{buyYesPriceUsd:400000+i*100000,buyNoPriceUsd:620000-i*100000,sellYesPriceUsd:390000}
   }));
   const events = markets.map(market=>({
