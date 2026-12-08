@@ -2,37 +2,40 @@
 
 ## Frontend on Vercel
 
-1. In the existing Vercel team, open its Edition project or import `ometere123/Edition` if the team has no Edition project. Select Next.js, the repository root, Node 22 or 24, and `main` as the production branch. Use the current team plan.
-2. Set `NEXT_PUBLIC_EDITION_API=https://edition-api.delealufejoel.workers.dev` and `NEXT_PUBLIC_SITE_URL` to the project's exact canonical HTTPS URL. Restrict provider credentials to the Worker. Vercel should install the checked-in lockfile and run `npm run build`.
-3. Add that exact origin to Cloudflare `ALLOWED_ORIGINS`. Preserve the D1 binding, Worker secrets, and the disabled trading switch. Deploy and compare the production deployment's Git SHA with the intended release.
-4. Retrieve the homepage, `/markets`, and a published edition. Verify the canonical and Open Graph URLs on the deployed HTML and fetch the social image. Run `EDITION_ORIGIN=https://YOUR-PRODUCTION-HOST node scripts/smoke-production.mjs` and exercise the published edition on a desktop and phone-width browser.
+The Vercel CLI has no authorized session in the release workspace. No public deployment URL is verified. The authenticated [Cloud preview](https://a860743762ac8191ae7cd3aacd2f90d6--3000--preview.chatgpt.site/) uses the production Worker.
 
-The deployment CLI requires the existing project's authorized session or a scoped token supplied through a secure runtime binding. The authenticated Cloud preview is useful for owner review while that access is pending.
+1. In the existing Vercel team, open its Edition project and connect `ometere123/Edition` through the GitHub integration. Import the repository only if that team has no Edition project. Choose the repository root, Next.js, Node 22 or 24, and `main` as the production branch. Alternatively, bind a scoped Vercel credential to the release environment through its secret store and identify the existing project.
+2. Set Vercel production variables `NEXT_PUBLIC_EDITION_API=https://edition-api.delealufejoel.workers.dev` and `NEXT_PUBLIC_SITE_URL` to the exact canonical HTTPS origin. The production project hostname is the automatic fallback. The build uses the committed lockfile.
+3. Add precisely that origin to the existing Worker’s `ALLOWED_ORIGINS`. Retain the D1 binding, provider secrets and disabled execution. Deploy and compare the Vercel deployment’s Git SHA with GitHub `main`.
+4. From an unauthenticated browser, open the actual public homepage, `/markets`, and a published edition. Verify the canonical URL, Open Graph URL and image on the homepage and edition. Open the returned images directly and check the 1200 × 630 PNGs. Check desktop and mobile layouts.
+5. Run the production API smoke with that origin. This verifies the exact CORS header, the existing D1, standard Helius and authenticated Jupiter readiness.
+
+```sh
+EDITION_ORIGIN=https://YOUR-PRODUCTION-HOST node scripts/smoke-production.mjs --probe-rpc --require-balances --probe-provider
+```
 
 ## Worker and D1
 
-- API service `edition-api` at [production health](https://edition-api.delealufejoel.workers.dev/v1/health)
-- D1 `edition-db` / `DB` / `06286a19-6659-4d5b-803e-04068ec91988`
-- [Cloudflare Workers API](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update_content/) / [D1 database migrations](https://developers.cloudflare.com/d1/reference/migrations/)
-
-Apply new, additive SQL changes under `worker/migrations/` to this database after confirming the target. In the Cloudflare admin session, use multipart Workers code upload to `PUT /accounts/{account_id}/workers/scripts/edition-api/content`. Set `main_module` to `index.mjs` in the metadata. Upload all four `worker/*.mjs` modules as `application/javascript+module`. Code-only upload keeps the existing bindings. Leave secrets in the managed secret store and check binding names, D1 health, and the trade switch after upload. Where a cron slot is available, configure `0 * * * *`; bounded cleanup also runs on a sample of write activity.
+- Worker `edition-api` and D1 `edition-db` / `DB` / `06286a19-6659-4d5b-803e-04068ec91988`. [Production health](https://edition-api.delealufejoel.workers.dev/v1/health)
+- Apply new additive files under `worker/migrations/` to this D1 when a later release introduces them. The current release uses the existing schema.
+- Perform a multipart code upload to `PUT /accounts/{account_id}/workers/scripts/edition-api/content` with `main_module: index.mjs` and all five `worker/*.mjs` modules. Use the existing account and preserve Dashboard bindings. Check the live health and smoke after upload. [Cloudflare Worker content API](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update_content/)
 
 | Binding | Purpose |
 | --- | --- |
-| `ALLOWED_ORIGINS` | Comma-separated exact origins for trusted frontends |
-| `JUPITER_API_KEY` | Authorized Prediction API credential for order building and execution |
-| `SOLANA_RPC_URL` | HTTPS mainnet RPC with balance, signature status, transaction inspection and submission methods |
-| `TRADING_ENABLED` | Keep `false` for public release until trade acceptance and policy review |
-| `ALLOWED_TRADE_COUNTRIES` | Provider- and legally-approved countries for trade requests |
-| `TRADE_TEST_WALLET` | Optional approved public address that restricts both trade endpoints during a funded acceptance window |
+| `ALLOWED_ORIGINS` | Comma-separated exact frontend origins |
+| `JUPITER_API_KEY` | Managed Jupiter Prediction API key |
+| `SOLANA_RPC_URL` | Standard Helius mainnet HTTPS endpoint in the form `https://mainnet.helius-rpc.com/?api-key=…`. Keep the full URL in a Worker secret. |
+| `TRADING_ENABLED` | Execution switch. Keep it `false` during review and outside separately authorized acceptance windows. |
+| `TRADING_QUOTE_ONLY` | Restricts an acceptance window to inspecting unsigned orders. It overrides execution and requires a designated wallet and allowed country. No transaction bytes or execution ticket are returned. |
+| `ALLOWED_TRADE_COUNTRIES` | Explicit Jupiter-supported countries reviewed for the intended production setup |
+| `TRADE_TEST_WALLET` | Public address authorized for the acceptance window. The Worker verifies control of this wallet. |
 
 ## Mainnet acceptance
 
-1. Provision a Prediction-enabled Jupiter key in the existing Worker and independently verify the configured mainnet RPC can read native SOL and USDC. Run the Worker smoke with `--probe-provider --require-balances`. Confirm the provider's permitted jurisdictions, current $5 minimum, execution model, fee fields, and refund semantics. Keep trading off while doing these checks. [Jupiter open positions](https://developers.jup.ag/docs/prediction/open-positions.md)
-2. After technical and jurisdictional review, authorize one controlled funded wallet and a permitted origin jurisdiction. Set `TRADE_TEST_WALLET` to that wallet and confirm all other accounts stay gated before starting the acceptance window. Use a Vercel build of the verified commit.
-3. Prepare the smallest supported buy for a liquid Polymarket market. Compare the unsigned transaction with the reviewed owner, market, side, spend, settlement accounts, fee payer, program instructions, blockhash, and expiry. Decline once to verify recovery. Sign and send only after the owner explicitly authorizes that specific transaction.
-4. Record the submitted signature, Solana confirmation, Jupiter order account and fill event, exact filled contracts, costs, fees, and any refund. Repeat for the full exit of the actual position with separate owner approval. Reconcile both events and the ending position. Verify the recovery path for an uncertain submission by loading receipts and checking chain and provider state before any retry.
-5. If an eligible winning position exists, use separate approval for its claim. Verify the instruction and payout destination, then confirm the transfer and settled position. Record claim acceptance as pending if no eligible position exists.
-6. Set `TRADING_ENABLED=false` again after the test window. Publish verified explorer and order evidence before considering broader rollout.
+1. **Resolve the provider’s regional denial.** Give Jupiter support the production Worker hostname, the authenticated `POST /prediction/v1/orders` route, and the observed HTTP 400 `unsupported_region` response for a $5 USDC quote. Edition observed request country `NG`. Ask what supported server integration, account permission, and user jurisdictions Jupiter permits. Use their documented configuration. Keep execution and quote-only access off while waiting.
+2. **Review one unsigned $5 order.** After Jupiter confirms a supported setup, provide only the chosen wallet’s public address and the country of use. Set `TRADE_TEST_WALLET` to that address, `ALLOWED_TRADE_COUNTRIES` to the approved country, `TRADING_QUOTE_ONLY=true`, and leave `TRADING_ENABLED=false`. Open the public app, connect a wallet funded with the currently required USDC and SOL, and sign the Edition text challenge. Choose a liquid market with an open exit window and request the current provider minimum. At verification time the documented minimum was $5. [Jupiter open positions](https://developers.jup.ag/docs/prediction/open-positions.md)
+3. **Approve the purchase separately.** Read the reviewed prices, provider and network fees, signer and instructions, escrow owner and mint, and simulated spend. Compare the actual wallet transaction preview before authorizing. Following explicit approval, briefly enable the owner-only execution window, request a fresh quote, sign it in the owner wallet and submit once. Record the transaction signature and verify Solana confirmation and Jupiter’s fill separately.
+4. **Approve and reconcile the full exit separately.** Once the purchase has filled, read the exact provider position and request a full exit from Portfolio. Review the actual size, price floor, fees and verified wallet settlement account. Give separate approval and sign. Use the exact purchase and sale orders and their confirmed settlement transactions to reconcile contracts, net costs, fees, any refunds, cash returned and final position balance. If either submission is uncertain, inspect the stored signature and provider order before opening another order.
+5. **Close the acceptance window.** Set `TRADING_ENABLED=false` and remove the temporary quote scope. An eligible winning position is required for a separately authorized payout test. The current release has no Edition-funded transaction evidence.
 
-No funded transaction or fill was performed in this release. The fixture suite exercises the gates and safety logic, and the production smoke verifies the disabled gate.
+Release evidence and the remaining gates are recorded in [Verification](VERIFICATION.md).

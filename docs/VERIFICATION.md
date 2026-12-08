@@ -1,24 +1,23 @@
 # Release verification
 
-## Production Worker
+## Production Worker — December 8, 2026
 
-Cloudflare upload `88fdaf7358fb49c084d3cd96ee6c5bd3` served the four Worker modules from [application commit ab62c03](https://github.com/ometere123/Edition/commit/ab62c030e9dc986e85a114ca5269b411e02ca6bb). The deployed source was compared to the committed files.
+The five ES modules from [application commit 10baeab](https://github.com/ometere123/Edition/commit/10baeabead10bba64ff36229a4eef4817938e0b3) match the downloaded Cloudflare source. The Worker code upload returned `e0e840aaf2c54f3f85741df158bc917d`.
 
-- [Cloudflare health](https://edition-api.delealufejoel.workers.dev/v1/health) reports a reachable D1 database, mainnet configuration, and disabled trading.
-- Jupiter discovery returned 55 live markets in the verification run. The Bitcoin search returned 20 open markets after event hydration. Spot checks verified matching market IDs, micro-dollar prices, and resolution rules.
-- Two newly generated, unfunded wallet identities authenticated with Ed25519 text signatures against the Worker. Verified replay and anonymous rejection, exact-origin CORS, logout, live Jupiter positions/orders reads for a new wallet, and live market rules. An earlier run returned native SOL; the final release probe did not obtain consistent native balances.
-- The wallets verified live-market publication and reload, one forecast per wallet, the timestamped participant record, private thesis saving, cross-wallet refusal, and version-conflict recovery. The labeled QA publication was hidden after verification; the editorial edition remains public.
-- Both thesis and resolution migrations were applied to the existing D1 database. Worker secrets and the original database binding were retained. Cloudflare's free account has no spare cron slot, so the app runs bounded cleanup during write traffic.
+- The production API returned 50 live Jupiter markets in the release smoke. It verified matching market IDs, resolution rules, price units, exact-origin CORS, anonymous rejection, and genuine Ed25519 wallet sign-in with replay rejection and logout. [Production API health](https://edition-api.delealufejoel.workers.dev/v1/health)
+- The configured standard Helius HTTPS binding returned the Solana mainnet genesis. A signed-in, unfunded wallet returned `0` lamports and `"0"` native USDC micro-units through both `/v1/portfolio` and the Worker’s Helius-only probe. The fix restored missing RPC constants and corrected the native USDC mint address. Separate fixtures covered exact summation of nonzero balances.
+- Two newly generated unfunded wallets verified publication from live markets, immutable author snapshots, forecast locking and retrieval, leaderboard participation, private thesis persistence, wallet isolation, and version-conflict recovery in the existing D1. The temporary QA edition was hidden after verification. [Public editorial edition](https://edition-api.delealufejoel.workers.dev/v1/editions/a915a43761c14f14ac545bc40c2878e6?snapshot=1)
+- The deployed Jupiter credential passed the authenticated trading-status request. A scoped, unsigned $5 USDC buy request from an authenticated empty QA wallet reached the real order endpoint and returned HTTP 400 with `unsupported_region`. Edition observed request country `NG`. Jupiter issued no executable quote or transaction. Quote-only access was removed afterward, and production execution stayed disabled throughout.
+- A public chain sample independently established the observed Jupiter Prediction instruction program and keeper-order, payout and collateral account layouts. The unsigned inspection flow verifies the message, signer, fee payer, program, destination, collateral and simulated wallet deltas through Helius. These checks passed with fixtures. The public sample came from unrelated market activity and supplies no Edition transaction or fill evidence. [Public market-result transaction](https://solscan.io/tx/26KEemGh5tGUgHvVqwP6cAnRHZsvdonnpeWEGYRxAQCkCF7aA8WhxcqYYSYpM4uG8yMdecLBrAN7iAJGqvvfgFQ8)
 
 ## Automated and browser checks
 
-- `npm ci` and the production Next.js build completed.
-- Ten passing checks from `npm run check` exercise the Worker, financial math, portfolio reconciliation, real Ed25519 verification, forecast scoring, wallet isolation and offline/failure behavior. Provider order fixtures cover expiry, quote limits, concurrent submission and uncertain acknowledgement.
-- Six passing Chromium tests cover the public routes, mobile layout, signed-in publication, rejected signature recovery, forecast lock, saved thesis, account switch and disconnect, data-service errors, keyboard navigation, and the 1200 × 630 PNG from the publication’s Open Graph URL. The homepage and wallet dialog pass the tested axe WCAG A/AA rules.
-- The browser captures use the production-backed editorial edition in a Cloud build. [Desktop](screenshots/desktop.jpg) · [Mobile](screenshots/mobile.jpg) · [Thesis Lab](screenshots/mobile-thesis.jpg) · [Rendered share card](screenshots/share-card.png)
+- Clean install, 11 automated checks, production Next.js build, and seven Chromium checks passed. Coverage includes configured Helius reads, versioned transaction address lookups, bad escrow rejection, unsigned quote-only isolation, expiry, duplicate-submit protection, and uncertain-acknowledgement recovery using explicitly labeled fixtures.
+- The Cloud build was exercised against the production Worker at desktop and phone widths. The home page and wallet picker passed the checked axe WCAG A/AA rules. The homepage and the live edition served canonical metadata and 1200 × 630 Open Graph images. The browser also verified the four-scenario thesis matrix.
+- [Desktop](screenshots/desktop.jpg) · [Mobile](screenshots/mobile.jpg) · [Thesis Lab](screenshots/mobile-thesis.jpg) · [Rendered edition share card](screenshots/share-card.png)
 
-## Outstanding verification
+## Outstanding release gates
 
-- Vercel production frontend deployment requires access to the owner's existing team/project. The Cloud build verifies the application and the production API together.
-- The deployed Worker credential passed the authenticated Jupiter trading-status request. The separate Cloud runtime test key returned HTTP 401. Provider authorization for order construction, funded buy and sale, claims and payout destination, refunds, and actual keeper fills remain pending. The financial gate stays disabled.
-- The configured RPC rejected the observed token-account request with JSON-RPC `-32602`. The public RPC returned HTTP 403 from Cloudflare for that request. A direct public RPC probe verified the mainnet genesis and both methods outside the Worker. Install a suitable existing mainnet RPC binding and run the Worker smoke with `--require-balances` before release of real-money execution.
+1. The public Vercel deployment is pending an authorized session or a GitHub connection to the existing project. The [Cloud preview](https://a860743762ac8191ae7cd3aacd2f90d6--3000--preview.chatgpt.site/) is authenticated. Its canonical URLs and Worker origin were independently checked.
+2. Obtain a Jupiter-supported production configuration for this integration and the intended wallet jurisdiction before retrying the unsigned order. The provider response leaves executable prices, provider fees, simulation, and exact settlement destination unverified for an Edition quote.
+3. Obtain separate approval for the smallest eligible purchase and the full exit on the owner’s wallet. No Edition purchase, fill, refund, sale or claim was performed. [Mainnet acceptance procedure](DEPLOYMENT.md#mainnet-acceptance)
