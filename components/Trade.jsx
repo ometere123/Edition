@@ -61,14 +61,14 @@ export function Trade({ request, onClose, onSubmitted }) {
           }
         : { action: request.action, positionPubkey: request.position.pubkey };
       if (buy && status.data?.clientQuotes) {
-        body.providerQuote = (
-          await requestBuyQuote({
-            owner: wallet.session.wallet,
-            marketId: body.marketId,
-            isYes: body.isYes,
-            depositAmount: body.depositAmount,
-          })
-        ).quote;
+        const direct = await requestBuyQuote({
+          owner: wallet.session.wallet,
+          marketId: body.marketId,
+          isYes: body.isYes,
+          depositAmount: body.depositAmount,
+        });
+        body.providerQuote = direct.quote;
+        body.providerRequestId = direct.requestId;
       }
       const review = await api("/v1/trade/prepare", {
         method: "POST",
@@ -344,6 +344,13 @@ export function Trade({ request, onClose, onSubmitted }) {
               {quoteOnly && (
                 <p className="notice">
                   Unsigned review only. Submission is disabled.
+                  {quote.providerRequestId && (
+                    <>
+                      {" "}
+                      Jupiter request ID{" "}
+                      <code className="rules">{quote.providerRequestId}</code>
+                    </>
+                  )}
                 </p>
               )}
               {breakeven != null && (

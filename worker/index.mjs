@@ -17,6 +17,14 @@ import {
 } from "./domain.mjs";
 
 import {
+  bindInstruction,
+  checkContext,
+  checkEconomics,
+  checkExpiry,
+  checkSettlement,
+  providerRequestId,
+} from "./quote-evidence.mjs";
+import {
   categories,
   discover,
   getMarket,
@@ -64,6 +72,7 @@ const hash = async (s) =>
     (x) => x.toString(16).padStart(2, "0"),
   ).join("");
 const changes = (r) => r.meta?.changes ?? 0;
+const contractsMicroValue = (quote) => micros(quote.order?.contractsMicro, { min: 1 });
 function validId(s) {
   if (typeof s !== "string" || !/^[a-f0-9]{32}$/.test(s))
     fail("Invalid identifier.");
@@ -756,7 +765,9 @@ async function prepareTrade(req, env, ctx) {
     d,
     summary,
     context = null,
-    thesis = null;
+    thesis = null,
+    clientQuote = false,
+    requestId = null;
   if (!["buy", "sell", "claim"].includes(action)) fail("Unknown trade action.");
   if (action === "buy") {
     const trading = await upstream(env, "/trading-status");
@@ -803,6 +814,8 @@ async function prepareTrade(req, env, ctx) {
       )
         fail("Provider quote is malformed.", 400, "quote_mismatch");
       d = b.providerQuote;
+      clientQuote = true;
+      requestId = providerRequestId(b.providerRequestId);
     } else {
       d = await upstream(env, "/orders", "POST", {
         ownerPubkey: wallet,
@@ -839,9 +852,19 @@ async function prepareTrade(req, env, ctx) {
         409,
         "quote_unavailable",
       );
+    if (clientQuote)
+      checkEconomics({
+        cost,
+        fee,
+        maxPrice,
+        contractsMicro,
+        payout: micros(d.order.payoutUsd),
+        marketPrice: m.prices[b.isYes ? "yes" : "no"],
+      });
     summary = {
       action,
       marketId: id,
+      providerRequestId: requestId,
       positionPubkey: address(d.order?.positionPubkey),
       title: m.title,
       isYes: b.isYes,
@@ -970,12 +993,54 @@ async function prepareTrade(req, env, ctx) {
     rpc: async (method, params) =>
       (await rpcRequest(helius, method, params, "helius"))?.value,
   });
-  summary = { ...summary, inspection };
+  const { accounts, instructionData, ...publicInspection } = inspection;
+  summary = { ...summary, inspection: publicInspection };
+  let evidence = null;
+  if (clientQuote) {
+    const tip = (
+      await rpcRequest(helius, "getBlockHeight", [{ commitment: "confirmed" }], "helius")
+    )?.value;
+    const valid = (
+      await rpcRequest(
+        helius,
+        "isBlockhashValid",
+        [unsigned.blockhash, { commitment: "confirmed" }],
+        "helius",
+      )
+    )?.value?.value;
+    checkExpiry({
+      height: tip,
+      lastValid: d.txMeta.lastValidBlockHeight,
+      blockhashValid: valid,
+    });
+    checkSettlement({
+      spend: publicInspection.simulatedUsdcSpendMicros,
+      escrow: publicInspection.escrowCreditMicros,
+      cost: summary.cost,
+      fee: summary.fee,
+      amount: summary.depositAmount,
+    });
+    if (context !== null) checkContext(context, accounts);
+    evidence = bindInstruction(instructionData, {
+      isYes: b.isYes,
+      contracts: contractsMicroValue(d),
+      maxPrice: summary.maxPrice,
+      deposit: summary.depositAmount,
+    });
+    console.warn("Browser quote reviewed", requestId ?? "", evidence.verified);
+    if (!quoteOnly && !evidence.verified)
+      fail(
+        "Browser quotes cannot be executed until the Jupiter instruction layout is verified.",
+        409,
+        "layout_unverified",
+      );
+  }
   const expires = now() + 60000;
   if (quoteOnly)
     return {
       quoteOnly: true,
       summary,
+      ...(evidence ? { evidence } : {}),
       expires,
       orderKey,
       network: "mainnet-beta",

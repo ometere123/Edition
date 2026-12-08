@@ -308,6 +308,13 @@ export async function inspectTradeTransaction(
     networkFeeLamports: fee.value,
     simulatedSolDebitLamports: debit,
     simulatedUsdcSpendMicros: action === "buy" ? Number(spend) : null,
+    escrowCreditMicros:
+      action === "buy"
+        ? Number(settled.amount - (token(pre.value[index])?.amount ?? 0n))
+        : null,
+    // Decoded evidence for independent binding; stripped before any response.
+    accounts: decoded.accounts.map((account) => account.key),
+    instructionData: instruction.data,
     program: PREDICTION_PROGRAM,
     instruction: claiming ? "Claim payout" : "Create keeper order",
     destination,

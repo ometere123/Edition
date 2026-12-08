@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {testWallet,testWorker} from "./support/worker.mjs";
+import {encode58} from "../worker/domain.mjs";
 import {feeAdjustedBreakeven,linkedFill} from "../worker/theses.mjs";
 
 test("Worker integrates wallet auth, Jupiter schemas, SQLite persistence and forecast scoring", async t=>{
@@ -101,17 +102,17 @@ test("Trading fixture enforces funding bounds, signer, eligibility, expiry, and 
     txMeta:{blockhash:encode58(blockhash),lastValidBlockHeight:750},
     execution:{context:{type:"create_order"}},executionModel:"keeper",
     order:{isBuy:true,isYes:true,marketId:body.marketId,userPubkey:owner.address,
-      positionPubkey:position,orderPubkey:orderKey,orderAtaPubkey:escrow,orderCostUsd:"4900000",estimatedTotalFeeUsd:"100000",maxBuyPriceUsd:"510000",
-      contractsMicro:"9500000",payoutUsd:"9500000"}
+      positionPubkey:position,orderPubkey:orderKey,orderAtaPubkey:escrow,orderCostUsd:"4900000",estimatedTotalFeeUsd:"100000",maxBuyPriceUsd:"440000",
+      contractsMicro:"11800000",payoutUsd:"11800000"}
   };
   let submissions=0,orderCalls=0;
   let height=700;
-  let badDestination=false;
+  let badDestination=false,blockhashValid=true,escrowAmount="5000000";
   const token=(owner,amount)=>({owner:TOKEN_PROGRAM,data:{parsed:{info:{owner,mint:USDC_MINT,tokenAmount:{amount}}}}});
   const accountStates=(addresses,after)=>addresses.map(address=>{
     if(address===owner.address)return {lamports:after?995_000:1_000_000};
     if(address===walletToken)return token(owner.address,after?"0":"5000000");
-    if(address===escrow&&after)return token(badDestination?owner.address:orderKey,"5000000");
+    if(address===escrow&&after)return token(badDestination?owner.address:orderKey,escrowAmount);
     return null;
   });
   t.mock.method(globalThis,"fetch",async (input,options)=>{
@@ -123,7 +124,7 @@ test("Trading fixture enforces funding bounds, signer, eligibility, expiry, and 
       const {method,params}=JSON.parse(options.body);
       const results={
         getGenesisHash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
-        getBlockHeight:height,getSignatureStatuses:{value:[null]},getFeeForMessage:{value:5000},
+        getBlockHeight:height,isBlockhashValid:{value:blockhashValid},getSignatureStatuses:{value:[null]},getFeeForMessage:{value:5000},
         getMultipleAccounts:method==="getMultipleAccounts"?{value:params[1].encoding==="base64"?
           [{owner:"AddressLookupTab1e1111111111111111111111111",data:[
             Buffer.concat([Buffer.from([1]),Buffer.alloc(55),Buffer.from(decode58(USDC_MINT))]).toString("base64"),
@@ -176,24 +177,54 @@ test("Trading fixture enforces funding bounds, signer, eligibility, expiry, and 
   assert.equal((await send("prepare",clientBody,"NZ",true)).data.error.code,"client_quotes_disabled");
   env.CLIENT_ORDER_QUOTES="true";
   assert.equal((await send("prepare",{...body,providerQuote:"x"},"NZ",true)).data.error.code,"quote_mismatch");
-  for(const mutate of [
-    q=>{q.order.marketId="POLY-OTHER";},
-    q=>{q.order.userPubkey=encode58(new Uint8Array(32).fill(99));},
-    q=>{q.order.isYes=false;},
-    q=>{q.order.estimatedTotalFeeUsd="100001";},
-    q=>{q.txMeta.blockhash=encode58(new Uint8Array(32).fill(8));},
-  ]){
+  const stranger=encode58(new Uint8Array(32).fill(99));
+  const rejected=async (label,mutate,expected)=>{
     const forged=structuredClone(quote);mutate(forged);
     const result=await send("prepare",{...body,providerQuote:forged},"NZ",true);
-    assert.ok(result.status>=400&&!result.data.ticket,JSON.stringify(result.data));
-  }
+    assert.ok(result.status>=400&&!result.data.ticket,label+" "+JSON.stringify(result.data));
+    if(expected)assert.equal(result.data.error.code,expected,label);
+  };
+  await rejected("market",q=>{q.order.marketId="POLY-OTHER";});
+  await rejected("owner",q=>{q.order.userPubkey=stranger;});
+  await rejected("side",q=>{q.order.isYes=false;});
+  await rejected("fee",q=>{q.order.estimatedTotalFeeUsd="100001";});
+  await rejected("blockhash",q=>{q.txMeta.blockhash=encode58(new Uint8Array(32).fill(8));});
+  await rejected("protected price above provider",q=>{q.order.maxBuyPriceUsd="600000";},"price_moved");
+  await rejected("cost above protected price",q=>{q.order.maxBuyPriceUsd="300000";});
+  await rejected("payout differs from contracts",q=>{q.order.payoutUsd="11799999";},"quote_mismatch");
+  await rejected("foreign account in context",q=>{q.execution.context={type:"create_order",market:stranger};},"quote_mismatch");
+  await rejected("oversized context",q=>{q.execution.context={type:"create_order",note:"x".repeat(5000)};},"quote_mismatch");
+  await rejected("expiry too far ahead",q=>{q.txMeta.lastValidBlockHeight=5000;},"quote_expired");
+  blockhashValid=false;
+  await rejected("blockhash not valid on chain",q=>{},"quote_expired");
+  blockhashValid=true;
+  escrowAmount="4000000";
+  await rejected("escrow credit short of spend",q=>{},"quote_mismatch");
+  escrowAmount="5000000";
   badDestination=true;
   assert.equal((await send("prepare",clientBody,"NZ",true)).data.error.code,"transaction_review_failed");
   badDestination=false;
-  const direct=await send("prepare",clientBody,"NZ",true);
+  // Executable browser quotes stay fail-closed until the instruction layout is pinned.
+  const locked=await send("prepare",clientBody,"NZ",true);
+  assert.equal(locked.status,409);
+  assert.equal(locked.data.error.code,"layout_unverified");
+  assert.equal(locked.data.ticket,undefined);
+  // Owner-only unsigned review: evidence and request ID, no transaction or ticket.
+  env.TRADING_ENABLED="false";env.TRADING_QUOTE_ONLY="true";env.TRADE_TEST_WALLET=owner.address;
+  const direct=await send("prepare",{...clientBody,providerRequestId:"Op393Zdp1yW4y0f_AUKlQ9fWWFJgxpHosUYhJ69_S6qv5eQI0Mw1DQ=="},"NZ",true);
   assert.equal(direct.status,200);
+  assert.equal(direct.data.quoteOnly,true);
+  assert.equal(direct.data.transaction,undefined);
+  assert.equal(direct.data.ticket,undefined);
   assert.equal(direct.data.orderKey,orderKey);
+  assert.equal(direct.data.summary.providerRequestId,"Op393Zdp1yW4y0f_AUKlQ9fWWFJgxpHosUYhJ69_S6qv5eQI0Mw1DQ==");
   assert.equal(direct.data.summary.inspection.destination,escrow);
+  assert.equal(direct.data.summary.inspection.accounts,undefined);
+  assert.equal(direct.data.evidence.verified,false);
+  assert.equal(direct.data.evidence.dataHex,"96ed113d3bc07c34");
+  assert.equal((await send("prepare",{...clientBody,providerRequestId:"bad id!"},"NZ",true)).data.summary.providerRequestId,null);
+  assert.equal((await send("prepare",clientBody,"US",true)).status,403);
+  env.TRADING_ENABLED="true";env.TRADING_QUOTE_ONLY="false";delete env.TRADE_TEST_WALLET;
   assert.equal(orderCalls,providerCalls,"Worker must not call the regionally gated order endpoint for browser quotes");
   assert.equal((await send("prepare",{...body,action:"sell",positionPubkey:position,providerQuote:quote},"NZ",true)).data.ticket,undefined);
   assert.equal((await request("/v1/status",{token:session.token})).data.clientQuotes,true);
@@ -273,4 +304,33 @@ test("Worker reads native SOL and exact USDC through the configured standard Hel
   const portfolio = (await app.request("/v1/portfolio", {token})).data;
   assert.deepEqual([portfolio.solLamports, portfolio.usdcMicros], [probe.solLamports, probe.usdcMicros]);
   assert.equal(calls.filter(method => method === "getGenesisHash").length, 1);
+});
+
+test("Browser quote evidence binds instruction arguments, economics, settlement, expiry and context",async()=>{
+  const {bindInstruction,checkEconomics,checkSettlement,checkExpiry,checkContext}=await import("../worker/quote-evidence.mjs");
+  const u64=n=>{const b=Buffer.alloc(8);b.writeBigUInt64LE(BigInt(n));return b;};
+  const layout={length:8+1+8+8+8,fields:{isYes:{offset:8,type:"bool"},contracts:{offset:9,type:"u64"},maxPrice:{offset:17,type:"u64"},deposit:{offset:25,type:"u64"}}};
+  const data=Uint8Array.from(Buffer.concat([Buffer.from("96ed113d3bc07c34","hex"),Buffer.from([1]),u64(11800000),u64(440000),u64(5000000)]));
+  const expected={isYes:true,contracts:11800000,maxPrice:440000,deposit:5000000};
+  assert.equal(bindInstruction(data,expected,layout).verified,true);
+  for(const wrong of [{isYes:false},{contracts:11800001},{maxPrice:440001},{deposit:5000001}])
+    assert.throws(()=>bindInstruction(data,{...expected,...wrong},layout),{code:"quote_mismatch"});
+  assert.throws(()=>bindInstruction(data.slice(0,-1),expected,layout),{code:"quote_mismatch"});
+  assert.equal(bindInstruction(data,expected,null).verified,false);
+  const econ={cost:4900000,fee:100000,maxPrice:440000,contractsMicro:11800000,payout:11800000,marketPrice:400000};
+  assert.doesNotThrow(()=>checkEconomics(econ));
+  for(const bad of [{payout:1},{maxPrice:900000},{cost:9000000},{marketPrice:900000},{contractsMicro:0},{fee:null}])
+    assert.throws(()=>checkEconomics({...econ,...bad}),{status:409});
+  assert.doesNotThrow(()=>checkSettlement({spend:5000000,escrow:5000000,cost:4900000,fee:100000,amount:5000000}));
+  assert.doesNotThrow(()=>checkSettlement({spend:5000000,escrow:4900000,cost:4900000,fee:100000,amount:5000000}));
+  for(const bad of [{escrow:4000000},{spend:5000001},{spend:4800000,escrow:4800000},{escrow:5000001}])
+    assert.throws(()=>checkSettlement({spend:5000000,escrow:5000000,cost:4900000,fee:100000,amount:5000000,...bad}),{status:409});
+  assert.doesNotThrow(()=>checkExpiry({height:700,lastValid:750,blockhashValid:true}));
+  for(const bad of [{blockhashValid:false},{blockhashValid:undefined},{height:750},{lastValid:1200},{height:NaN}])
+    assert.throws(()=>checkExpiry({height:700,lastValid:750,blockhashValid:true,...bad}),{code:"quote_expired"});
+  const known=[encode58(new Uint8Array(32).fill(1))];
+  assert.doesNotThrow(()=>checkContext({type:"create_order",account:known[0],n:1},known));
+  assert.throws(()=>checkContext({account:encode58(new Uint8Array(32).fill(2))},known),{status:409});
+  assert.throws(()=>checkContext(null,known),{status:409});
+  assert.throws(()=>checkContext({a:{b:{c:{d:{e:{f:1}}}}}},known),{status:409});
 });
