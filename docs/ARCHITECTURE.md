@@ -18,6 +18,10 @@
 | Wallet session | Origin-bound, short-lived single-use challenge verified with Ed25519. D1 stores only the hash of the session token. |
 | Submission | An expiring ticket binds the exact Solana message and wallet signature. The Worker atomically consumes the ticket before submission and records a known signature before contacting the provider. |
 
+## Browser-direct quotes
+
+Jupiter evaluates the IP of whoever calls `POST /orders`. A Worker call is classified by Cloudflare's egress (US), so with `CLIENT_ORDER_QUOTES=true` the visitor's browser requests the unsigned order itself, using a `jup_pub_` Publishable key, and posts the response to `/v1/trade/prepare` as untrusted. The Worker re-verifies it against its own provider fetch and a Helius simulation, decodes the 109-byte `create_order` instruction (side, contracts, protected price, deposit), binds the on-chain market string to Jupiter's published `marketIdHash`, checks expiry and settlement, and returns an unsigned review. In quote-only mode no transaction bytes or ticket are returned. Executable mode stays blocked while the context key set is unpinned. See [Verification](VERIFICATION.md).
+
 ## Financial calculations
 
 A scenario spends the planned budget on independent legs at the displayed ask and assumes $1 gross payout per winning contract. Integer allocation preserves the budget exactly. Each row is a possible assignment of outcomes. Related contracts can make combinations impossible.

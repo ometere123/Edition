@@ -1,4 +1,4 @@
-import { fail, marketId, normalizeMarket, openMarket } from "./domain.mjs";
+import { address, fail, marketId, normalizeMarket, openMarket } from "./domain.mjs";
 
 const BASE = "https://api.jup.ag/prediction/v1";
 export const categories = [
@@ -162,6 +162,37 @@ export async function publicationMarket(env, id, ctx) {
     }
   }
   return market;
+}
+
+// Jupiter publishes each market's on-chain identifier as Position.marketIdHash.
+// Resolve it from third-party positions found through the public trade feed, so
+// it is independent of the order quote being reviewed. Only markets with recent
+// public activity resolve; anything else returns null (unverified, never assumed).
+export async function marketIdentityHash(_env, id, ctx) {
+  try {
+    const { data: feed } = await publicData("/trades", 60, ctx);
+    const owners = [
+      ...new Set(
+        (Array.isArray(feed?.data) ? feed.data : [])
+          .filter((trade) => trade?.marketId === id && typeof trade.ownerPubkey === "string")
+          .map((trade) => address(trade.ownerPubkey)),
+      ),
+    ].slice(0, 3);
+    const hashes = new Set();
+    for (const owner of owners) {
+      const { data } = await publicData(
+        "/positions?ownerPubkey=" + owner + "&marketId=" + encodeURIComponent(id),
+        3600,
+        ctx,
+      );
+      for (const position of Array.isArray(data?.data) ? data.data : [])
+        if (position?.marketId === id && /^[0-9a-f]{32}$/.test(position.marketIdHash))
+          hashes.add(position.marketIdHash);
+    }
+    return hashes.size === 1 ? [...hashes][0] : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function publicWalletRead(path) {

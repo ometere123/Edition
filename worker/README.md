@@ -17,6 +17,6 @@ Use `schema.sql` for fresh local databases. For the existing production D1 datab
 | GET | `/v1/editions/:id/mine`, `/v1/theses`, `/v1/theses/:id`, `/v1/theses/:id/performance` | Verified wallet |
 | POST | `/v1/theses/:id` | Verified wallet. Include the saved version, or 0 for a new thesis. |
 | GET | `/v1/portfolio`, `/v1/order/:orderPubkey`, `/v1/receipts` | Verified wallet and order ownership |
-| POST | `/v1/trade/prepare`, `/v1/trade/execute` | Verified eligible wallet, launch gate, provider access and inspected transaction. Quote-only preparation provides unsigned review without an execution ticket. |
+| POST | `/v1/trade/prepare`, `/v1/trade/execute` | Verified eligible wallet, launch gate, provider access and inspected transaction. Quote-only preparation provides unsigned review without an execution ticket. With `CLIENT_ORDER_QUOTES=true` the browser supplies the provider quote (`providerQuote`), which the Worker treats as untrusted and re-verifies; see `quote-evidence.mjs`. |
 
 Requests from the browser go directly to the Worker. Country permission comes from Cloudflare request metadata. Browser origins are matched exactly and sessions are kept in memory by the frontend.

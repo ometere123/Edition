@@ -28,3 +28,9 @@ Deliver the complete, polished consumer prediction-market application, not anoth
 A publicly reachable frontend and backend; real live markets and accurate pricing/rules; persistent real publication and forecast flow; polished, responsive reader and creator; useful thesis analysis and linked financial record; verified wallet connection; real authorized mainnet buy, confirmed fill and sell if owner/eligibility permits; honest claim status; green CI and browser tests; traceable evidence. If any external requirement is missing, report it by name with what is actually verified. Do not say "production ready" just because code compiles or a Worker upload succeeds.
 
 Reference repos (inspect only, do not copy branding/code wholesale): https://github.com/shrooms08/globe and https://github.com/OpeyemiMoses/oracle.
+
+
+## Status update (8 December 2026)
+- Jupiter `unsupported_region` is resolved for permitted visitors via browser-direct quotes with a `jup_pub_` key (`CLIENT_ORDER_QUOTES=true`). Owner Nigeria request returned `INSUFFICIENT_FUNDS` (request ID in docs/VERIFICATION.md). No Cloudflare migration needed.
+- Execution stays disabled (`TRADING_ENABLED=false`). Remaining blocker needing funds: one real funded quote to pin `CONTEXT_KEYS`. Layout and identity are verified from public chain data (`scripts/verify-chain-evidence.mjs`). Items 6 and 8 above are therefore partly done and partly gated on that quote.
+- Worker must be redeployed from this branch's `worker/` modules to activate the decoder and resolver.

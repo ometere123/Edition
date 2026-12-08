@@ -4,21 +4,23 @@ import { fail } from "./domain.mjs";
 // against evidence the Worker obtained itself (provider market price, Helius
 // chain state and simulation, the decoded transaction) before a ticket exists.
 
-// Byte layout of Jupiter's create-order instruction arguments, pinned only from
-// a genuine observed instruction. Until it is pinned, a browser quote can be
-// inspected (unsigned review) but never becomes an executable ticket.
-//   { length, fields: { isYes:{offset,type:"bool"}, contracts:{offset,type:"u64"},
-//                       maxPrice:{offset,type:"u64"}, deposit:{offset,type:"u64"} } }
-export const CREATE_ORDER_LAYOUT = null;
-
-// Where Jupiter's program records the provider market and side, pinned only from
-// controlled samples. Source is the instruction data or the program-owned
-// account written by the simulation. Null until pinned (fail closed).
-//   { source:"instruction"|"account", account:<instruction key index>, offset,
-//     encoding:"conditionId"|"tokenIdBE"|"tokenIdLE", bySide:true|false }
-export const MARKET_IDENTITY = null;
-// Exact key set of the execution context, pinned from controlled samples.
-export const CONTEXT_SCHEMA = null;
+// Jupiter's create_order instruction (discriminator 96ed113d3bc07c34), decoded
+// from 52 finalized mainnet orders joined to Jupiter's own order history, all
+// exactly 109 bytes. Borsh layout, little-endian:
+//    0  8  discriminator
+//    8  4  u32 = 32          12 32  externalOrderId (ASCII hex)
+//   44  4  u32 = 32          48 32  marketIdHash (ASCII hex; Jupiter's Position.marketIdHash)
+//   80  1  isYes (0|1)       81  1  isBuy (1)
+//   82  8  contractsMicro    90  8  max fill price (micro USD, <= quoted maxBuyPrice)
+//   98  8  deposit (equals the escrow credit)         106 3  zero
+// A second buy discriminator (8d3625cfedd2fad7, 12 accounts) also exists; it is
+// not accepted here.
+const INSTRUCTION_LENGTH = 109;
+// Exact key set of execution.context. The official reference only specifies
+// `type` ("create_order" for keeper-filled orders) and calls the rest opaque;
+// a real build response has never been observable without a funded wallet, so
+// the key set stays unpinned and browser quotes remain non-executable.
+export const CONTEXT_KEYS = null;
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const REQUEST_ID = /^[A-Za-z0-9_\-+/=]{8,200}$/;
@@ -54,15 +56,20 @@ export function checkEconomics({ cost, fee, maxPrice, contractsMicro, payout, ma
     reject("The quoted average price is outside the current provider price.", "price_moved");
 }
 
-// The simulated wallet debit, escrow credit and quoted financial amounts must
-// reconcile. Any USDC not reaching escrow must be explained by the quoted fee.
+// The simulated wallet debit, escrow credit and quoted amounts must reconcile.
+// When the wallet pays USDC, Jupiter swaps into JupUSD inside the transaction.
+// In 23 observed finalized USDC buys the escrow received 99.885%-99.920% of the
+// USDC debited, and in JupUSD-funded buys exactly 100%. Escrow therefore never
+// exceeds spend, and the shortfall is bounded by the quoted fee or 0.5% of
+// spend, whichever is larger (more than four times the observed haircut).
 export function checkSettlement({ spend, escrow, cost, fee, amount }) {
   const [s, e, c, f, a] = [spend, escrow, cost, fee, amount].map((v) =>
     Number.isSafeInteger(v) ? BigInt(v) : null,
   );
   if ([s, e, c, f, a].includes(null) || s <= 0n || e <= 0n)
     reject("The simulated settlement could not be reconciled.");
-  if (s > a || s < c || e > s || s - e > f)
+  const slack = f > s / 200n ? f : s / 200n;
+  if (s > a || s < c || e > s || s - e > slack)
     reject("Simulated spend and escrow do not match the quoted cost, fee and budget.");
 }
 
@@ -100,97 +107,74 @@ export function checkContext(context, accounts) {
   walk(context, 0);
 }
 
-function read(data, { offset, type }) {
+const HEX32 = /^[0-9a-f]{32}$/;
+const ascii = (bytes) => String.fromCharCode(...bytes);
+
+// Strict decoder: any deviation from the observed shape is a rejection.
+export function decodeCreateOrder(data) {
+  if (data.length !== INSTRUCTION_LENGTH) reject("The instruction has an unexpected size.");
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  if (type === "bool") return data[offset] === 1 ? true : data[offset] === 0 ? false : null;
-  if (type === "u64") return view.getBigUint64(offset, true);
-  return null;
-}
-
-// Decode the instruction arguments and require them to equal the quote. With
-// no pinned layout the result is `verified:false` and the raw bytes are returned
-// so a genuine instruction can be reviewed and the layout pinned.
-export function bindInstruction(data, expected, layout = CREATE_ORDER_LAYOUT) {
-  const dataHex = Array.from(data.slice(0, 256), (b) => b.toString(16).padStart(2, "0")).join("");
-  if (!layout) return { verified: false, dataHex, length: data.length };
-  if (data.length !== layout.length) reject("The instruction has an unexpected size.");
-  for (const [name, field] of Object.entries(layout.fields)) {
-    if (field.offset + (field.type === "u64" ? 8 : 1) > data.length)
-      reject("The instruction layout does not fit the instruction.");
-    const actual = read(data, field);
-    const wanted = expected[name];
-    if (actual === null || (wanted !== undefined && actual !== (typeof actual === "bigint" ? BigInt(wanted) : wanted)))
-      reject("The instruction arguments do not match the reviewed order.");
-  }
-  return { verified: true, dataHex, length: data.length };
-}
-
-const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-const fromHex = (h) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
-const word = (decimal, little) => {
-  let n = BigInt(decimal);
-  const out = new Uint8Array(32);
-  for (let i = 0; i < 32; i++, n >>= 8n) out[little ? i : 31 - i] = Number(n & 255n);
+  const out = {
+    externalOrderId: ascii(data.slice(12, 44)),
+    marketIdHash: ascii(data.slice(48, 80)),
+    isYes: data[80] === 1 ? true : data[80] === 0 ? false : null,
+    isBuy: data[81] === 1,
+    contractsMicro: view.getBigUint64(82, true),
+    price: view.getBigUint64(90, true),
+    deposit: view.getBigUint64(98, true),
+  };
+  if (
+    view.getUint32(8, true) !== 32 ||
+    view.getUint32(44, true) !== 32 ||
+    !HEX32.test(out.externalOrderId) ||
+    !HEX32.test(out.marketIdHash) ||
+    out.isYes === null ||
+    !out.isBuy ||
+    data[106] || data[107] || data[108]
+  )
+    reject("The instruction does not match the observed Jupiter order layout.");
   return out;
-};
-
-// Provider-side identifiers for a market and side, from the Worker's own fetch.
-function identityBytes(market, isYes, encoding) {
-  if (encoding === "conditionId" && market.conditionId) return fromHex(market.conditionId.slice(2));
-  const token = market.tokenIds?.[isYes ? 0 : 1];
-  if (!token) return null;
-  if (encoding === "tokenIdBE") return word(token, false);
-  if (encoding === "tokenIdLE") return word(token, true);
-  return null;
 }
 
-function find(haystack, needle) {
-  if (!needle?.length) return -1;
-  outer: for (let i = 0; i + needle.length <= haystack.length; i++) {
-    for (let j = 0; j < needle.length; j++) if (haystack[i + j] !== needle[j]) continue outer;
-    return i;
-  }
-  return -1;
+// The instruction arguments must equal what was quoted and what the simulation
+// actually did. `deposit` is the simulated escrow credit, `budget` the user's
+// requested amount, `contracts` and `maxPrice` come from the quote.
+export function bindInstruction(data, { isYes, contracts, maxPrice, deposit, budget, externalOrderId }) {
+  const ix = decodeCreateOrder(data);
+  const dataHex = Array.from(data, (b) => b.toString(16).padStart(2, "0")).join("");
+  const [c, p, d, g] = [contracts, maxPrice, deposit, budget].map((v) =>
+    Number.isSafeInteger(v) ? BigInt(v) : null,
+  );
+  if (
+    [c, p, d, g].includes(null) ||
+    ix.isYes !== isYes ||
+    ix.contractsMicro !== c ||
+    ix.price <= 0n ||
+    ix.price > p ||
+    ix.deposit !== d ||
+    ix.deposit > g ||
+    (ix.contractsMicro * ix.price) / 1000000n > ix.deposit ||
+    (typeof externalOrderId === "string" && externalOrderId !== ix.externalOrderId)
+  )
+    reject("The instruction arguments do not match the reviewed order.");
+  return { verified: true, dataHex, length: data.length, marketIdHash: ix.marketIdHash, externalOrderId: ix.externalOrderId };
 }
 
-// Report where the provider's own market identifiers occur, to pin identity
-// from controlled samples. Pure observation; it authorizes nothing.
-export function locateMarkers(sources, market, isYes) {
-  const found = [];
-  const ascii = new TextEncoder().encode(market.id);
-  for (const [source, data] of Object.entries(sources)) {
-    const probes = [
-      ["conditionId", identityBytes(market, isYes, "conditionId")],
-      ["tokenIdBE", identityBytes(market, isYes, "tokenIdBE")],
-      ["tokenIdLE", identityBytes(market, isYes, "tokenIdLE")],
-      ["otherSideTokenBE", market.tokenIds?.[isYes ? 1 : 0] ? word(market.tokenIds[isYes ? 1 : 0], false) : null],
-      ["marketIdAscii", ascii],
-    ];
-    for (const [kind, needle] of probes) {
-      const offset = needle ? find(data, needle) : -1;
-      if (offset >= 0) found.push({ source, kind, offset });
-    }
-  }
-  return found;
-}
-
-// Market and side must equal provider evidence at the pinned location.
-export function bindIdentity({ instructionData, accounts }, market, isYes, spec = MARKET_IDENTITY) {
-  if (!spec) return false;
-  const haystack = spec.source === "instruction" ? instructionData : accounts?.[spec.account];
-  const expected = identityBytes(market, isYes, spec.encoding);
-  if (!haystack || !expected || spec.offset + expected.length > haystack.length)
-    reject("Market identity could not be read from the transaction.");
-  for (let i = 0; i < expected.length; i++)
-    if (haystack[spec.offset + i] !== expected[i])
-      reject("The transaction market or side does not match the provider market.");
+// The on-chain market string must equal the hash Jupiter publishes for the
+// provider market, resolved independently of this quote. Unresolved means
+// unverified, never assumed.
+export function bindIdentity(marketIdHash, expectedHash) {
+  if (typeof expectedHash !== "string" || !HEX32.test(expectedHash)) return false;
+  if (marketIdHash !== expectedHash)
+    reject("The transaction market does not match the provider market.");
   return true;
 }
 
-export function bindContextSchema(context, schema = CONTEXT_SCHEMA) {
-  if (!schema) return false;
-  const keys = Object.keys(context).sort().join(",");
-  if (keys !== [...schema.keys].sort().join(","))
+// `type` is the one officially specified field. Unknown keys stay unverified.
+export function bindContextSchema(context, keys = CONTEXT_KEYS) {
+  if (context?.type !== "create_order") reject("The execution context is not a keeper order context.");
+  if (!keys) return false;
+  if (Object.keys(context).sort().join(",") !== [...keys].sort().join(","))
     reject("The execution context does not have the verified shape.");
   return true;
 }
@@ -198,33 +182,42 @@ export function bindContextSchema(context, schema = CONTEXT_SCHEMA) {
 // Raw material for an owner-only diagnostic: no transaction bytes, only the
 // single Prediction instruction's data, its account keys, the program-owned
 // account state the simulation wrote, and the execution context.
-export function diagnostic({ market, isYes, quote, capture, requestId }) {
+export function diagnostic({ market, isYes, quote, capture, requestId, expectedHash = null }) {
   const accounts = capture.programAccounts ?? [];
-  const sources = { instruction: capture.instructionData ?? new Uint8Array() };
-  for (const account of accounts) sources["account:" + account.key] = account.data;
+  let decoded = null;
+  try {
+    const ix = decodeCreateOrder(capture.instructionData);
+    decoded = { ...ix, contractsMicro: String(ix.contractsMicro), price: String(ix.price), deposit: String(ix.deposit) };
+  } catch {}
   return {
     providerRequestId: requestId,
-    market: { id: market.id, conditionId: market.conditionId, tokenIds: market.tokenIds, isYes },
+    market: { id: market.id, isYes },
+    expectedMarketIdHash: expectedHash,
     quoted: {
       cost: quote.order?.orderCostUsd,
       fee: quote.order?.estimatedTotalFeeUsd,
       maxPrice: quote.order?.maxBuyPriceUsd,
       contractsMicro: quote.order?.contractsMicro,
       payout: quote.order?.payoutUsd,
+      externalOrderId: quote.externalOrderId ?? null,
       order: quote.order?.orderPubkey,
       position: quote.order?.positionPubkey,
       escrow: quote.order?.orderAtaPubkey,
     },
     instruction: capture.instructionData
-      ? { dataHex: hex(capture.instructionData.slice(0, 256)), length: capture.instructionData.length, keys: capture.instructionKeys }
+      ? {
+          dataHex: Array.from(capture.instructionData.slice(0, 256), (b) => b.toString(16).padStart(2, "0")).join(""),
+          length: capture.instructionData.length,
+          keys: capture.instructionKeys,
+          decoded,
+        }
       : null,
     context: quote.execution?.context ?? null,
     programAccounts: accounts.map((a) => ({
       key: a.key,
       instructionIndex: (capture.instructionKeys ?? []).indexOf(a.key),
       length: a.data.length,
-      dataHex: hex(a.data.slice(0, 512)),
+      dataHex: Array.from(a.data.slice(0, 512), (b) => b.toString(16).padStart(2, "0")).join(""),
     })),
-    markers: locateMarkers(sources, market, isYes),
   };
 }

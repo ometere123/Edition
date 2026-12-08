@@ -1,0 +1,204 @@
+{
+ "source": "Finalized Solana mainnet transactions joined to Jupiter Prediction GET /history order_created events (public, read-only). Instruction bytes and amounts only; no wallet addresses.",
+ "program": "3ZZuTbwC6aJbvteyVxXUS7gtFYdf7AuXeitx6VyvjvUp",
+ "samples": [
+  {
+   "signature": "22Z1XyP2rvaMh7MwFNyhyEDsP7zEcPcnBJkhMxMgvnv3DkmAmdbg4JcP57bWeZoeBkHxgNgqM3mbFuuoMZi6of7w",
+   "slot": "478288848",
+   "marketId": "POLY-7612910",
+   "marketIdHash": "3af62efc48bc144ef4cf4da075ed4f8f",
+   "isYes": false,
+   "contractsMicro": "39330000",
+   "maxBuyPriceUsd": "670000",
+   "maxFillPriceUsd": "670000",
+   "depositAmountUsd": "26974888",
+   "externalOrderId": "1603a475afce47f58d33667e3c214199",
+   "dataHex": "96ed113d3bc07c342000000031363033613437356166636534376635386433333636376533633231343139392000000033616636326566633438626331343465663463663464613037356564346638660001d02058020000000030390a0000000000a89a9b0100000000000000"
+  },
+  {
+   "signature": "4LpYB9NFRXGR1EbbzVKLkjapgeoDa6gts9UDG9Vit29ExkBRxUtEYcc7moWKtrtsMUxZdou1FU9qwnZvBiKeG2fW",
+   "slot": "478718414",
+   "marketId": "POLY-3215008",
+   "marketIdHash": "5f875d918d53fca17508e416dbb48c68",
+   "isYes": false,
+   "contractsMicro": "190620000",
+   "maxBuyPriceUsd": "30000",
+   "maxFillPriceUsd": "27000",
+   "depositAmountUsd": "5300000",
+   "externalOrderId": "dbd9323fbd4c48b9b821e0b0b8894fea",
+   "dataHex": "96ed113d3bc07c34200000006462643933323366626434633438623962383231653062306238383934666561200000003566383735643931386435336663613137353038653431366462623438633638000160a15c0b00000000786900000000000020df500000000000000000"
+  },
+  {
+   "signature": "5z3PPKjgFCTRexbJ56nT4nHwiaAsScXhdqX3aboZH1L3TQCVQmJih4MBENKwnwK38h2myhbJSEksjtgesVPPQBgH",
+   "slot": "478255179",
+   "marketId": "POLY-6424796",
+   "marketIdHash": "68f7ff4bb575d4523ef88c4f4f4666b4",
+   "isYes": false,
+   "contractsMicro": "63710000",
+   "maxBuyPriceUsd": "200000",
+   "maxFillPriceUsd": "195861",
+   "depositAmountUsd": "12731700",
+   "externalOrderId": "18bfba80eaa14391bf5a951dcdeb630a",
+   "dataHex": "96ed113d3bc07c3420000000313862666261383065616131343339316266356139353164636465623633306120000000363866376666346262353735643435323365663838633466346634363636623400013023cc030000000015fd0200000000003445c20000000000000000"
+  },
+  {
+   "signature": "Shs3jr9wAE7rj2bNuK5mKJbrUrorhFfJ9bXdNXEqH3bhd5B7XRPeeRD9YtNZae5TMzSs1bHpWsdJHeZminRkVeX",
+   "slot": "479126469",
+   "marketId": "POLY-7431436",
+   "marketIdHash": "3f6392b7d83971b343a14e301ca51262",
+   "isYes": true,
+   "contractsMicro": "18910000",
+   "maxBuyPriceUsd": "250000",
+   "maxFillPriceUsd": "250000",
+   "depositAmountUsd": "5000465",
+   "externalOrderId": "ee624e19d7744a09b7d47bff2317291c",
+   "dataHex": "96ed113d3bc07c342000000065653632346531396437373434613039623764343762666632333137323931632000000033663633393262376438333937316233343361313465333031636135313236320101308b20010000000090d0030000000000114d4c0000000000000000"
+  },
+  {
+   "signature": "5Avo5cfnHsY4CzZ7HBJzDPkeajhDc9YwHekfrW46G2SrH2NMWJg16pzSADXCMxccrq3QYTwbjQpHnAGrf25Wqo3G",
+   "slot": "479126440",
+   "marketId": "POLY-7431435",
+   "marketIdHash": "4da291b207008192796bb35909703985",
+   "isYes": true,
+   "contractsMicro": "8560000",
+   "maxBuyPriceUsd": "560000",
+   "maxFillPriceUsd": "560000",
+   "depositAmountUsd": "5000465",
+   "externalOrderId": "21f062799ccc4c5ca6295a3eced9dc27",
+   "dataHex": "96ed113d3bc07c342000000032316630363237393963636334633563613632393561336563656439646332372000000034646132393162323037303038313932373936626233353930393730333938350101809d820000000000808b080000000000114d4c0000000000000000"
+  },
+  {
+   "signature": "5rrKo1HrnzJty5cFUKo4hRTSSEi1bdhKqJqNxnPbALyKpyCex2g5GA9SD9GTVbjviLForsk78zzSF81Eezc6tscg",
+   "slot": "479126369",
+   "marketId": "POLY-7431437",
+   "marketIdHash": "2f9b734089b19a26e1066cde2b489313",
+   "isYes": true,
+   "contractsMicro": "24810000",
+   "maxBuyPriceUsd": "190000",
+   "maxFillPriceUsd": "190000",
+   "depositAmountUsd": "5001458",
+   "externalOrderId": "22d4e52a208e4a828df2656cc76fd63a",
+   "dataHex": "96ed113d3bc07c34200000003232643465353261323038653461383238646632363536636337366664363361200000003266396237333430383962313961323665313036366364653262343839333133010110927a010000000030e6020000000000f2504c0000000000000000"
+  },
+  {
+   "signature": "5s9kcghGoLTra2RDTEjE31VmS8EjWRhFfbXex6wzHq6Q6cf7DtNPXPoJMUGfaEUyPEpDT4ipgzFppsPDiX3W1A4B",
+   "slot": "479116957",
+   "marketId": "POLY-7431430",
+   "marketIdHash": "576b7d9366a1591fa74c17822ceffb7d",
+   "isYes": true,
+   "contractsMicro": "20530000",
+   "maxBuyPriceUsd": "230000",
+   "maxFillPriceUsd": "230000",
+   "depositAmountUsd": "5001829",
+   "externalOrderId": "1d2ec2a4d4aa4d10bf7dd8469a97b65d",
+   "dataHex": "96ed113d3bc07c3420000000316432656332613464346161346431306266376464383436396139376236356420000000353736623764393336366131353931666137346331373832326365666662376401015043390100000000708203000000000065524c0000000000000000"
+  },
+  {
+   "signature": "2wE6dDAaQg2B2uzYT6DrcAsqPKm6bT5ZVwKwCGeaAkGKzXXcU7aZL6sUXdSDHHGzigNPABQXFLJxXK9dHit2hYrT",
+   "slot": "479104779",
+   "marketId": "POLY-7427108",
+   "marketIdHash": "d0cd6f57c8f6407fde9a82a11ddc72dc",
+   "isYes": true,
+   "contractsMicro": "16390000",
+   "maxBuyPriceUsd": "590000",
+   "maxFillPriceUsd": "586000",
+   "depositAmountUsd": "10001272",
+   "externalOrderId": "172b6fa957b147a0bdbf70bc0b5fe97f",
+   "dataHex": "96ed113d3bc07c3420000000313732623666613935376231343761306264626637306263306235666539376620000000643063643666353763386636343037666465396138326131316464633732646301017017fa000000000010f1080000000000789b980000000000000000"
+  }
+ ],
+ "usdcFundedBuys": [
+  {
+   "usdcDebitMicros": 5001445,
+   "jupusdEscrowMicros": 4995840
+  },
+  {
+   "usdcDebitMicros": 10002954,
+   "jupusdEscrowMicros": 9991726
+  },
+  {
+   "usdcDebitMicros": 10002694,
+   "jupusdEscrowMicros": 9991460
+  },
+  {
+   "usdcDebitMicros": 5001481,
+   "jupusdEscrowMicros": 4995979
+  },
+  {
+   "usdcDebitMicros": 5001491,
+   "jupusdEscrowMicros": 4995864
+  },
+  {
+   "usdcDebitMicros": 15003754,
+   "jupusdEscrowMicros": 14986736
+  },
+  {
+   "usdcDebitMicros": 5001298,
+   "jupusdEscrowMicros": 4995627
+  },
+  {
+   "usdcDebitMicros": 5001479,
+   "jupusdEscrowMicros": 4995734
+  },
+  {
+   "usdcDebitMicros": 5501086,
+   "jupusdEscrowMicros": 5496215
+  },
+  {
+   "usdcDebitMicros": 5501306,
+   "jupusdEscrowMicros": 5496903
+  },
+  {
+   "usdcDebitMicros": 5000000,
+   "jupusdEscrowMicros": 4994388
+  },
+  {
+   "usdcDebitMicros": 9000000,
+   "jupusdEscrowMicros": 8991629
+  },
+  {
+   "usdcDebitMicros": 11500000,
+   "jupusdEscrowMicros": 11488614
+  },
+  {
+   "usdcDebitMicros": 27000000,
+   "jupusdEscrowMicros": 26974888
+  },
+  {
+   "usdcDebitMicros": 15500000,
+   "jupusdEscrowMicros": 15486047
+  },
+  {
+   "usdcDebitMicros": 15500000,
+   "jupusdEscrowMicros": 15486047
+  },
+  {
+   "usdcDebitMicros": 11000000,
+   "jupusdEscrowMicros": 10989769
+  },
+  {
+   "usdcDebitMicros": 11000000,
+   "jupusdEscrowMicros": 10989769
+  },
+  {
+   "usdcDebitMicros": 11000000,
+   "jupusdEscrowMicros": 10989769
+  },
+  {
+   "usdcDebitMicros": 12744318,
+   "jupusdEscrowMicros": 12731700
+  },
+  {
+   "usdcDebitMicros": 5000000,
+   "jupusdEscrowMicros": 4995049
+  },
+  {
+   "usdcDebitMicros": 5000000,
+   "jupusdEscrowMicros": 4995349
+  },
+  {
+   "usdcDebitMicros": 10377927,
+   "jupusdEscrowMicros": 10366408
+  }
+ ]
+}
