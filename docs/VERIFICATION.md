@@ -1,5 +1,10 @@
 # Release verification
 
+## Public Vercel release — December 8, 2026
+
+- The verified Vercel alias is [edition-markets.vercel.app](https://edition-markets.vercel.app). Vercel reported READY for the application release at commit `028cdf1` and subsequently rebuilt unchanged application code from `main` with the explicit production variables.
+- The canonical hostname and 1200 × 630 Open Graph image URLs were checked on the production homepage and a published edition. The exact Vercel origin passed Cloudflare preflight and the production smoke, including authentication with two unfunded wallets and real publication, forecast and thesis persistence.
+
 ## Production Worker — December 8, 2026
 
 The five ES modules from [application commit 10baeab](https://github.com/ometere123/Edition/commit/10baeabead10bba64ff36229a4eef4817938e0b3) match the downloaded Cloudflare source. The Worker code upload returned `e0e840aaf2c54f3f85741df158bc917d`.
@@ -12,12 +17,14 @@ The five ES modules from [application commit 10baeab](https://github.com/ometere
 
 ## Automated and browser checks
 
+The release workflow includes an unauthenticated Chromium walkthrough against the production Vercel origin. It uses a fresh Wallet Standard test adapter with an unfunded Ed25519 wallet and the real Worker, and records desktop and mobile screenshots. [Production browser evidence and CI results](https://github.com/ometere123/Edition/actions/runs/48129046867)
+
 - Clean install, 11 automated checks, production Next.js build, and seven Chromium checks passed. Coverage includes configured Helius reads, versioned transaction address lookups, bad escrow rejection, unsigned quote-only isolation, expiry, duplicate-submit protection, and uncertain-acknowledgement recovery using explicitly labeled fixtures.
 - The Cloud build was exercised against the production Worker at desktop and phone widths. The home page and wallet picker passed the checked axe WCAG A/AA rules. The homepage and the live edition served canonical metadata and 1200 × 630 Open Graph images. The browser also verified the four-scenario thesis matrix.
 - [Desktop](screenshots/desktop.jpg) · [Mobile](screenshots/mobile.jpg) · [Thesis Lab](screenshots/mobile-thesis.jpg) · [Rendered edition share card](screenshots/share-card.png)
 
-## Outstanding release gates
+## Jupiter order eligibility
 
-1. The public Vercel deployment is pending an authorized session or a GitHub connection to the existing project. The [Cloud preview](https://a860743762ac8191ae7cd3aacd2f90d6--3000--preview.chatgpt.site/) is authenticated. Its canonical URLs and Worker origin were independently checked.
-2. Obtain a Jupiter-supported production configuration for this integration and the intended wallet jurisdiction before retrying the unsigned order. The provider response leaves executable prices, provider fees, simulation, and exact settlement destination unverified for an Edition quote.
-3. Obtain separate approval for the smallest eligible purchase and the full exit on the owner’s wallet. No Edition purchase, fill, refund, sale or claim was performed. [Mainnet acceptance procedure](DEPLOYMENT.md#mainnet-acceptance)
+The order request reached Jupiter through an outbound Worker fetch. Jupiter returned HTTP 400 `unsupported_region`. The Worker’s `NG` value describes the incoming visitor request. Jupiter documents an IP-based buy check for the United States, South Korea and Australia. It does not publish the IP its gateway evaluated, the country assigned to Edition’s rejected request, or a trusted geographic header in the Create Order contract. Vercel hosts the frontend and does not send this order request. The regional denial is confirmed; provider-side classification of the exact request requires Jupiter support. [Jupiter geographic restrictions](https://developers.jup.ag/docs/prediction/index.md#geographical-restrictions) · [Create Order reference](https://developers.jup.ag/docs/api-reference/prediction/create-order.md) · [Cloudflare Worker request headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests)
+
+Production execution and quote-only access remain disabled. Executable price, provider fees, simulation and exact settlement destination await a permitted Edition quote. A funded purchase and full exit each require separate owner approval. No purchase, fill, refund, sale or claim was performed. [Mainnet acceptance procedure](DEPLOYMENT.md#mainnet-acceptance)

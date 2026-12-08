@@ -2,16 +2,15 @@
 
 ## Frontend on Vercel
 
-The Vercel CLI has no authorized session in the release workspace. No public deployment URL is verified. The authenticated [Cloud preview](https://a860743762ac8191ae7cd3aacd2f90d6--3000--preview.chatgpt.site/) uses the production Worker.
+The existing Vercel project deploys `ometere123/Edition` from `main`. Its verified public origin is [edition-markets.vercel.app](https://edition-markets.vercel.app).
 
-1. In the existing Vercel team, open its Edition project and connect `ometere123/Edition` through the GitHub integration. Import the repository only if that team has no Edition project. Choose the repository root, Next.js, Node 22 or 24, and `main` as the production branch. Alternatively, bind a scoped Vercel credential to the release environment through its secret store and identify the existing project.
-2. Set Vercel production variables `NEXT_PUBLIC_EDITION_API=https://edition-api.delealufejoel.workers.dev` and `NEXT_PUBLIC_SITE_URL` to the exact canonical HTTPS origin. The production project hostname is the automatic fallback. The build uses the committed lockfile.
-3. Add precisely that origin to the existing Worker’s `ALLOWED_ORIGINS`. Retain the D1 binding, provider secrets and disabled execution. Deploy and compare the Vercel deployment’s Git SHA with GitHub `main`.
-4. From an unauthenticated browser, open the actual public homepage, `/markets`, and a published edition. Verify the canonical URL, Open Graph URL and image on the homepage and edition. Open the returned images directly and check the 1200 × 630 PNGs. Check desktop and mobile layouts.
-5. Run the production API smoke with that origin. This verifies the exact CORS header, the existing D1, standard Helius and authenticated Jupiter readiness.
+1. Keep the Vercel production variables `NEXT_PUBLIC_SITE_URL=https://edition-markets.vercel.app` and `NEXT_PUBLIC_EDITION_API=https://edition-api.delealufejoel.workers.dev`. A fresh production build applies changes to these variables.
+2. Keep `https://edition-markets.vercel.app` in the existing Worker’s `ALLOWED_ORIGINS` as an exact entry. Retain the D1 binding, provider secrets and disabled execution.
+3. Confirm the deployment is READY and compare its Git SHA with the release revision. The release workflow exercises the unauthenticated public frontend in Chromium, and the API smoke verifies the live origin separately.
 
 ```sh
-EDITION_ORIGIN=https://YOUR-PRODUCTION-HOST node scripts/smoke-production.mjs --probe-rpc --require-balances --probe-provider
+node scripts/verify-public-browser.mjs
+EDITION_ORIGIN=https://edition-markets.vercel.app node scripts/smoke-production.mjs --probe-rpc --require-balances --probe-provider
 ```
 
 ## Worker and D1
@@ -32,7 +31,7 @@ EDITION_ORIGIN=https://YOUR-PRODUCTION-HOST node scripts/smoke-production.mjs --
 
 ## Mainnet acceptance
 
-1. **Resolve the provider’s regional denial.** Give Jupiter support the production Worker hostname, the authenticated `POST /prediction/v1/orders` route, and the observed HTTP 400 `unsupported_region` response for a $5 USDC quote. Edition observed request country `NG`. Ask what supported server integration, account permission, and user jurisdictions Jupiter permits. Use their documented configuration. Keep execution and quote-only access off while waiting.
+1. **Resolve the provider’s regional denial.** Give Jupiter support the production Worker hostname, the authenticated `POST /prediction/v1/orders` route, and the observed HTTP 400 `unsupported_region` response for a $5 USDC quote. Edition observed the incoming request country `NG`. Give Jupiter the UTC test date and ask which IP or trusted signal its gateway classified, which region it assigned, and what edge-to-edge integration it supports. The public order schema documents API-key authentication and no trusted mechanism for forwarding user geography. Keep the existing path until Jupiter confirms a supported configuration. [Jupiter geographic restrictions](https://developers.jup.ag/docs/prediction/index.md#geographical-restrictions) · [Create Order reference](https://developers.jup.ag/docs/api-reference/prediction/create-order.md) Keep execution and quote-only access off while waiting.
 2. **Review one unsigned $5 order.** After Jupiter confirms a supported setup, provide only the chosen wallet’s public address and the country of use. Set `TRADE_TEST_WALLET` to that address, `ALLOWED_TRADE_COUNTRIES` to the approved country, `TRADING_QUOTE_ONLY=true`, and leave `TRADING_ENABLED=false`. Open the public app, connect a wallet funded with the currently required USDC and SOL, and sign the Edition text challenge. Choose a liquid market with an open exit window and request the current provider minimum. At verification time the documented minimum was $5. [Jupiter open positions](https://developers.jup.ag/docs/prediction/open-positions.md)
 3. **Approve the purchase separately.** Read the reviewed prices, provider and network fees, signer and instructions, escrow owner and mint, and simulated spend. Compare the actual wallet transaction preview before authorizing. Following explicit approval, briefly enable the owner-only execution window, request a fresh quote, sign it in the owner wallet and submit once. Record the transaction signature and verify Solana confirmation and Jupiter’s fill separately.
 4. **Approve and reconcile the full exit separately.** Once the purchase has filled, read the exact provider position and request a full exit from Portfolio. Review the actual size, price floor, fees and verified wallet settlement account. Give separate approval and sign. Use the exact purchase and sale orders and their confirmed settlement transactions to reconcile contracts, net costs, fees, any refunds, cash returned and final position balance. If either submission is uncertain, inspect the stored signature and provider order before opening another order.

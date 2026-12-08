@@ -15,7 +15,7 @@ Edition is a prediction-market journal on Solana. Creators publish arguments bui
 - Record one forecast per edition and wallet before the earliest close. Compare your probabilities, follow provider-reported outcomes, and track Brier scores.
 - Save a private thesis, choose weights and sides, and inspect each conditional payout. Review linked orders and reconciled costs from Portfolio as settlement evidence becomes available.
 
-The [production Worker](https://edition-api.delealufejoel.workers.dev/v1/health) serves live Jupiter markets and has independently verified native SOL and USDC reads through standard Helius HTTPS. The [authenticated Cloud preview](https://a860743762ac8191ae7cd3aacd2f90d6--3000--preview.chatgpt.site/) uses that API. Public Vercel hosting is pending project access. Trading remains disabled after Jupiter returned `unsupported_region` to the production unsigned order request. The `/preview` route uses a labeled fictional scenario to demonstrate the reader without a wallet.
+[Edition is live on Vercel](https://edition-markets.vercel.app). The production Worker serves live Jupiter markets and verifies native SOL and USDC through standard Helius HTTPS. Trading remains disabled after Jupiter returned `unsupported_region` to an unsigned production buy request. The `/preview` route offers a labeled fictional walkthrough. [Production API health](https://edition-api.delealufejoel.workers.dev/v1/health)
 
 ## Local development
 
