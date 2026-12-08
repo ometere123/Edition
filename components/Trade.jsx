@@ -1,13 +1,336 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
-import {api,usd,cents} from "../lib/api";
-import {useWallet,WalletGate} from "../lib/wallet";
-import {useResource} from "./common";
-import {usdToMicros} from "../worker/domain.mjs";
-export function Trade({request,onClose,onSubmitted}){const w=useWallet();const status=useResource("/v1/status");const [amount,setAmount]=useState(String(request.amount??"5")),[ticket,setTicket]=useState(null),[receipt,setReceipt]=useState(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[accepted,setAccepted]=useState(false),[orderStatus,setOrderStatus]=useState(null);const lock=useRef(false);const buy=request.action==="buy";const active=useRef(true);
-useEffect(()=>{active.current=true;return()=>{active.current=false;}},[]);
-async function prepare(){if(lock.current||!w.session)return;lock.current=true;setBusy(true);setError("");setTicket(null);setAccepted(false);try{let body=buy?{action:"buy",marketId:request.market.id,isYes:request.side==="yes",depositAmount:usdToMicros(amount)}:{action:request.action,positionPubkey:request.position.pubkey};const d=await api("/v1/trade/prepare",{method:"POST",token:w.session.token,body});if(active.current)setTicket(d);}catch(e){setError(e.message)}finally{lock.current=false;setBusy(false)}}
-async function execute(){if(lock.current||!ticket||!accepted||!w.session)return;if(ticket.expires<=Date.now()){setTicket(null);setError("Review expired. Request a fresh quote.");return;}lock.current=true;setBusy(true);setError("");try{const signed=await w.signTransaction(ticket.transaction);const r=await api("/v1/trade/execute",{method:"POST",token:w.session.token,body:{ticket:ticket.ticket,signedTransaction:signed,accepted:true}});setReceipt(r);setTicket(null);onSubmitted?.();}catch(e){setError(e.message||"Signature declined or submission unavailable.");if(e.code==="submission_unknown"){setTicket(null);setReceipt({state:"unknown",notice:"Submission outcome is unknown. Check wallet and orders before doing anything else."});}}finally{lock.current=false;setBusy(false)}}
-async function checkOrder(){if(!receipt?.orderKey||!w.session)return;setBusy(true);setError("");try{setOrderStatus(await api("/v1/order/"+receipt.orderKey,{token:w.session.token}));}catch(e){setError(e.message)}finally{setBusy(false)}}
-return <div className="overlay"><section role="dialog" aria-modal="true" aria-labelledby="trade-title" className="dialog"><button aria-label="Close trade" className="close" disabled={busy} onClick={onClose}>×</button><p className="eyebrow">SOLANA MAINNET · JUPITER PREDICTION</p><h2 id="trade-title">{buy?"Review "+request.side.toUpperCase()+" purchase":request.action==="claim"?"Claim payout":"Sell full position"}</h2><p>{buy?request.market.title:request.position.marketMetadata?.title||request.position.marketId}</p>{status.loading?<p className="muted">Checking availability…</p>:!status.data?.canTrade?<div className="notice"><strong>Trading is not available here.</strong><p>Forecasts and market browsing remain available. {status.error||"Trading requires provider access, an approved location and launch configuration."}</p></div>:!receipt?<WalletGate reason="Connect and verify a mainnet wallet.">{buy&&!ticket&&<div className="field"><label htmlFor="amount">USDC budget (5–100)</label><input id="amount" inputMode="decimal" value={amount} onChange={e=>{setAmount(e.target.value);setTicket(null);setAccepted(false)}}/></div>}{!ticket?<><p className="muted">Request a fresh provider transaction. Nothing is signed or sent at this stage.</p><button className="button accent" disabled={busy} onClick={prepare}>{busy?"Preparing…":"Review live quote"}</button></>:<><div className="stack"><div className="metric-grid">{[["Budget",usd(ticket.summary.depositAmount)],["Estimated fees",usd(ticket.summary.fee)],["Contracts",ticket.summary.contracts??"Unavailable"]].map(([label,value])=><div className="metric" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>{buy?<p>Quoted cost {usd(ticket.summary.cost)} · maximum buy price {cents(ticket.summary.maxPrice)} · quoted potential payout {usd(ticket.summary.payout)}</p>:<p>Current estimated value {usd(ticket.summary.estimatedValue)} · minimum sell price {cents(ticket.summary.minPrice)} · potential payout {usd(ticket.summary.payout)}</p>}<p className="notice">This is a real financial transaction. Execution may be delayed, partial or unsuccessful. Solana transaction fees are additional. The entire purchase amount can be lost. Review the market's exact rules and your wallet's transaction preview.</p><label style={{display:"flex",gap:10,alignItems:"start"}}><input type="checkbox" checked={accepted} onChange={e=>setAccepted(e.target.checked)}/> I am of legal age, allowed to trade in my location, and authorize only the reviewed transaction.</label><div className="actions"><button className="button accent" disabled={!accepted||busy} onClick={execute}>{busy?"Waiting for wallet…":"Sign and submit"}</button><button className="button secondary" disabled={busy} onClick={()=>setTicket(null)}>Discard quote</button></div></div></>}</WalletGate>:null}{receipt&&<div className="notice"><strong>{receipt.state==="submitted"?"Transaction submitted — fill not yet established":"Submission outcome unknown"}</strong><p>{receipt.notice}</p>{receipt.signature&&<a target="_blank" rel="noreferrer" href={"https://solscan.io/tx/"+receipt.signature}>View Solscan receipt ↗</a>}{receipt.orderKey&&<div className="actions"><button className="button secondary" onClick={checkOrder} disabled={busy}>Refresh order status</button></div>}{orderStatus&&<details open><summary>Provider status: {String(orderStatus.status??orderStatus.data?.status??"See details")}</summary><pre className="rules">{JSON.stringify(orderStatus,null,2)}</pre></details>}<div className="actions"><button className="button" onClick={onClose}>Close receipt</button></div></div>}{error&&<p className="error" role="alert">{error}</p>}</section></div>
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { api, usd, cents } from "../lib/api";
+import { useWallet, WalletGate } from "../lib/wallet";
+import { useResource } from "./common";
+import { Dialog } from "./Dialog";
+import { usdToMicros } from "../worker/domain.mjs";
+import { feeAdjustedBreakeven } from "../worker/theses.mjs";
+
+export function Trade({ request, onClose, onSubmitted }) {
+  const wallet = useWallet();
+  const status = useResource("/v1/status", wallet.session?.token);
+  const [amount, setAmount] = useState(String(request.amount ?? "5"));
+  const [ticket, setTicket] = useState(null),
+    [receipt, setReceipt] = useState(null);
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [accepted, setAccepted] = useState(false);
+  const [orderStatus, setOrderStatus] = useState(null),
+    [remaining, setRemaining] = useState(0);
+  const lock = useRef(false);
+  const buy = request.action === "buy";
+  const quote = ticket?.summary;
+  const activeTicket =
+    ticket?.wallet === wallet.session?.wallet ? ticket : null;
+
+  useEffect(() => {
+    if (!ticket) return;
+    const tick = () =>
+      setRemaining(
+        Math.max(0, Math.ceil((ticket.expires - Date.now()) / 1000)),
+      );
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [ticket]);
+
+  async function prepare() {
+    if (lock.current || !wallet.session) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    setAccepted(false);
+    try {
+      const body = buy
+        ? {
+            action: "buy",
+            marketId: request.market.id,
+            isYes: request.side === "yes",
+            depositAmount: usdToMicros(amount),
+            ...(request.thesis
+              ? {
+                  thesisEdition: request.thesis.editionId,
+                  thesisVersion: request.thesis.version,
+                }
+              : {}),
+          }
+        : { action: request.action, positionPubkey: request.position.pubkey };
+      const review = await api("/v1/trade/prepare", {
+        method: "POST",
+        token: wallet.session.token,
+        body,
+      });
+      setTicket({ ...review, wallet: wallet.session.wallet });
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function execute() {
+    if (lock.current || !activeTicket || !accepted || !wallet.session) return;
+    if (activeTicket.expires <= Date.now()) {
+      setTicket(null);
+      setError("Review expired. Request a fresh quote.");
+      return;
+    }
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    let signed;
+    try {
+      signed = await wallet.signTransaction(activeTicket.transaction);
+      setReceipt(
+        await api("/v1/trade/execute", {
+          method: "POST",
+          token: wallet.session.token,
+          body: {
+            ticket: activeTicket.ticket,
+            signedTransaction: signed,
+            accepted: true,
+          },
+        }),
+      );
+      setTicket(null);
+      onSubmitted?.();
+    } catch (failure) {
+      setError(failure.message || "Wallet signature declined.");
+      if (
+        signed &&
+        (!failure.status ||
+          failure.code === "submission_unknown" ||
+          failure.status >= 500)
+      ) {
+        setTicket(null);
+        setReceipt({ state: "unknown", orderKey: activeTicket.orderKey });
+        onSubmitted?.();
+      } else if (failure.status === 409) {
+        setTicket(null);
+      }
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function checkOrder() {
+    if (!receipt?.orderKey || !wallet.session) return;
+    setBusy(true);
+    setError("");
+    try {
+      setOrderStatus(
+        await api("/v1/order/" + receipt.orderKey, {
+          token: wallet.session.token,
+        }),
+      );
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const breakeven = buy && quote ? feeAdjustedBreakeven(quote) : null;
+  const gap =
+    breakeven != null && request.probability != null
+      ? request.probability - breakeven * 100
+      : null;
+  return (
+    <Dialog
+      labelledBy="trade-title"
+      close="Close trade"
+      onClose={onClose}
+      locked={busy}
+    >
+      <p className="eyebrow">Solana mainnet · Jupiter Prediction</p>
+      <h2 id="trade-title">
+        {buy
+          ? "Review " + request.side.toUpperCase() + " purchase"
+          : request.action === "claim"
+            ? "Claim payout"
+            : "Sell full position"}
+      </h2>
+      <p>
+        {buy
+          ? request.market.title
+          : request.position.marketMetadata?.title || request.position.marketId}
+      </p>
+      {buy && request.thesis && (
+        <p className="muted">
+          Linked to your saved thesis v{request.thesis.version}.
+        </p>
+      )}
+      {receipt ? (
+        <div className="notice stack">
+          <strong>
+            {receipt.state === "submitted"
+              ? "Transaction submitted"
+              : "Submission outcome unknown"}
+          </strong>
+          <p>
+            Check your portfolio for chain confirmation and the provider’s order
+            status before placing another order.
+          </p>
+          {receipt.signature && (
+            <a
+              target="_blank"
+              rel="noreferrer"
+              href={"https://solscan.io/tx/" + receipt.signature}
+            >
+              View on Solscan →
+            </a>
+          )}
+          {receipt.orderKey && (
+            <button
+              className="button secondary"
+              onClick={checkOrder}
+              disabled={busy}
+            >
+              Refresh order status
+            </button>
+          )}
+          {orderStatus && (
+            <p>
+              Provider order status:{" "}
+              <strong>
+                {String(
+                  orderStatus.status ??
+                    orderStatus.data?.status ??
+                    "Unavailable",
+                )}
+              </strong>
+            </p>
+          )}
+          <Link className="button" href="/portfolio" onClick={onClose}>
+            Open portfolio
+          </Link>
+        </div>
+      ) : status.loading ? (
+        <p role="status">Checking trading availability…</p>
+      ) : status.data?.requiresTestWallet ? (
+        <WalletGate reason="Verify the wallet approved for this mainnet acceptance test." />
+      ) : !status.data?.canTrade ? (
+        <div className="notice">
+          <strong>Trading is currently unavailable.</strong>
+          <p>
+            {status.error ||
+              "You can still compare prices, forecast for free, and save a thesis."}
+          </p>
+        </div>
+      ) : (
+        <WalletGate reason="Connect and verify a mainnet wallet.">
+          {!activeTicket ? (
+            <div className="stack">
+              {buy && (
+                <div>
+                  <label htmlFor="amount">USDC budget ($5–$100)</label>
+                  <input
+                    id="amount"
+                    inputMode="decimal"
+                    value={amount}
+                    onChange={(event) => setAmount(event.target.value)}
+                  />
+                </div>
+              )}
+              <button
+                className="button accent"
+                disabled={busy}
+                onClick={prepare}
+              >
+                {busy ? "Preparing…" : "Request live quote"}
+              </button>
+            </div>
+          ) : (
+            <div className="stack">
+              <dl className="performance-totals">
+                {buy && (
+                  <div>
+                    <dt>Maximum budget</dt>
+                    <dd>{usd(quote.depositAmount)}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>Estimated provider fees</dt>
+                  <dd>{usd(quote.fee)}</dd>
+                </div>
+                <div>
+                  <dt>Quoted contracts</dt>
+                  <dd>{quote.contracts ?? "Unavailable"}</dd>
+                </div>
+              </dl>
+              {buy ? (
+                <p>
+                  Quoted cost {usd(quote.cost)} · protected buy ceiling{" "}
+                  {cents(quote.maxPrice)} · winning payout {usd(quote.payout)}
+                </p>
+              ) : request.action === "claim" ? (
+                <p>Quoted payout {usd(quote.payout)}</p>
+              ) : (
+                <p>
+                  Indicative position value {usd(quote.estimatedValue)} ·
+                  protected sale floor {cents(quote.minPrice)}
+                </p>
+              )}
+              {breakeven != null && (
+                <p>
+                  Fee-adjusted breakeven {(breakeven * 100).toFixed(2)}%
+                  {gap != null
+                    ? " · conviction gap " +
+                      (gap >= 0 ? "+" : "") +
+                      gap.toFixed(2) +
+                      " pp"
+                    : ""}
+                  . Uses the quoted cost and provider fees. Solana fees are
+                  additional.
+                </p>
+              )}
+              <p className="notice">
+                Orders may fill partially or fail. A purchase can lose the full
+                amount. Review the resolution rules and your wallet’s
+                transaction preview.
+              </p>
+              <label className="trade-accept">
+                <input
+                  type="checkbox"
+                  checked={accepted}
+                  onChange={(event) => setAccepted(event.target.checked)}
+                />{" "}
+                I am eligible to trade and authorize this specific transaction.
+              </label>
+              <p>
+                {remaining
+                  ? "Quote expires in " + remaining + " seconds."
+                  : "Quote expired."}
+              </p>
+              <div className="actions">
+                <button
+                  className="button accent"
+                  disabled={!accepted || !remaining || busy}
+                  onClick={execute}
+                >
+                  {busy ? "Waiting for wallet…" : "Sign and submit"}
+                </button>
+                <button
+                  className="button secondary"
+                  disabled={busy}
+                  onClick={() => setTicket(null)}
+                >
+                  {remaining ? "Discard quote" : "Request a new review"}
+                </button>
+              </div>
+            </div>
+          )}
+        </WalletGate>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </Dialog>
+  );
 }

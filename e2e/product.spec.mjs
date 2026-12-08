@@ -3,3 +3,23 @@ test("preview forecast, reveal, scenario lab and mobile sizing",async({page})=>{
 test("wallet picker without fake adapter",async({page})=>{await page.goto("/portfolio");await page.getByRole("button",{name:"Connect wallet"}).first().click();await expect(page.getByRole("dialog",{name:"Connect a wallet"})).toBeVisible();await expect(page.getByText("No compatible wallet detected.",{exact:false})).toBeVisible();});
 test("market API failure is not presented as fake market data",async({page})=>{await page.route("**/v1/markets?*",route=>route.fulfill({status:503,contentType:"application/json",headers:{"access-control-allow-origin":"*"},body:JSON.stringify({error:{message:"Provider unavailable"}})}));await page.goto("/markets");await expect(page.locator("main .error[role=alert]")).toContainText("Provider unavailable");await expect(page.getByRole("button",{name:"Buy YES"})).toHaveCount(0);});
 test("major pages render",async({page})=>{for(const path of ["/","/markets","/publish","/portfolio","/following","/about","/preview"]){await page.goto(path);await expect(page.locator("h1")).toBeVisible();}});
+
+test("home and wallet picker pass automated accessibility checks at mobile width",async({page})=>{
+  const {default:AxeBuilder}=await import("@axe-core/playwright");
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/");
+  await expect(page.getByRole("heading",{name:"Trade your worldview."})).toBeVisible();
+  const check=async()=>{
+    const {violations}=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();
+    expect(violations.map(({id,nodes})=>({id,targets:nodes.map(node=>node.target)}))).toEqual([]);
+  };
+  await check();
+  const wallet=page.getByRole("banner").getByRole("button",{name:"Connect wallet"});
+  await wallet.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await check();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(wallet).toBeFocused();
+});

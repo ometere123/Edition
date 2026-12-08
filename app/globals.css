@@ -4,3 +4,57 @@
 
 pre.rules{max-width:100%;white-space:pre-wrap;word-break:break-all}.masthead nav{overflow-x:auto}.section-head strong{overflow-wrap:anywhere}.cover h2,.edition-card h3,.article-head h1{overflow-wrap:anywhere}
 @media(max-width:650px){.masthead-inner nav{gap:12px;justify-content:flex-start}.section-head{flex-wrap:wrap}.card .card{padding:12px}}
+
+:root {
+  --serif: "Newsreader Variable", Georgia, serif;
+  --sans: "DM Sans Variable", Arial, sans-serif;
+  --paper: #f6f4ed;
+  --ink: #181f1a;
+  --muted: #556159;
+}
+.skip-link { position: fixed; top: 8px; left: 8px; transform: translateY(-140%); background: var(--ink); color: white; padding: 10px 14px; z-index: 100; }
+.skip-link:focus { transform: none; }
+:focus-visible { outline: 3px solid #2d7658; outline-offset: 3px; }
+h1,h2,h3 { text-wrap: balance; }
+.editorial-hero { grid-template-columns: minmax(0,1.04fr) minmax(0,1fr); gap: clamp(32px,6vw,96px); padding-block: clamp(45px,7vw,105px) clamp(40px,6vw,84px); }
+.editorial-hero h1 { line-height: .9; letter-spacing: -.058em; font-size: clamp(5rem,8.2vw,8.2rem); margin-block: 26px; }
+.editorial-hero .lede { max-width: 31rem; font-size: clamp(1.2rem,2vw,1.55rem); line-height: 1.3; }
+.hero-label { background: #e7ebd9; display: inline-block; border-radius: 2px; padding: 6px 10px; }
+.hero-footnote { margin-top: 16px; color: var(--muted); font-size: .86rem; }
+.editorial-cover { min-height: 390px; isolation: isolate; border-radius: 4px; background: #1a3b31; overflow: hidden; padding: clamp(25px,3vw,42px); }
+.editorial-cover::before,.editorial-cover::after { content: none; }
+.cover-art { position: absolute; width: min(47vw,700px); height: min(47vw,700px); min-width: 375px; min-height: 375px; right: -39%; top: -35%; z-index: -1; transform: rotate(-32deg); }
+.cover-art i { position: absolute; inset: 5%; border: 1px solid #dae6b8; border-radius: 42% 58% 52% 48%; opacity: .2; }
+.cover-art i:nth-child(2) { inset: 12%; transform: rotate(17deg); }
+.cover-art i:nth-child(3) { inset: 20%; transform: rotate(28deg); }
+.cover-art i:nth-child(4) { inset: 28%; transform: rotate(46deg); background: #92ac70; opacity: .16; }
+.cover-top { min-width: 0; }
+.editorial-cover h2 { font-size: clamp(2.85rem,4.6vw,4.7rem); line-height: 1; letter-spacing: -.045em; max-width: 11ch; margin: 20px 0 15px; }
+.cover-deck { color: #edf1e2; max-width: 32ch; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.editorial-cover .cover-bottom { color: #e5eddc; gap: 16px; margin-top: 22px; font-size: .85rem; }
+.editions-section .grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,290px),1fr)); }
+.market-context { margin: 2px 0 12px; color: var(--muted); }
+.market-card { min-width: 0; }
+.market-pagination { margin-top: 25px; }
+.thesis-leg { padding-top: 16px; border-top: 1px solid var(--line); }
+.thesis-controls { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin-block: 10px; }
+.performance-totals { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); gap: 12px; margin-block: 8px; }
+.performance-totals div { background: #eef1e8; padding: 10px 12px; }
+.performance-totals dt { font-size: .82rem; color: var(--muted); }
+.performance-totals dd { margin: 2px 0 0; font-weight: 700; }
+.receipt-list { list-style: none; padding: 0; }
+.receipt-list li { display: grid; gap: 3px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.trade-accept { display: flex; align-items: start; gap: 10px; }
+dialog.edition-dialog { position: fixed; inset: 0; margin: auto; max-height: calc(100dvh - 32px); width: min(560px,calc(100vw - 30px)); color: var(--ink); }
+dialog.edition-dialog::backdrop { background: #12231ec4; }
+@media (max-width: 750px) {
+  .editorial-hero { grid-template-columns: 1fr; gap: 26px; }
+  .editorial-hero h1 { font-size: clamp(3.85rem,13vw,5.7rem); }
+  .editorial-cover { min-height: 270px; }
+  .editorial-cover h2 { max-width: 14ch; }
+}
+@media (max-width: 390px) {
+  .editorial-hero .actions > a { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+#thesis { scroll-margin-top: 115px; }
