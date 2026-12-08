@@ -21,9 +21,11 @@ export function Trade({ request, onClose, onSubmitted }) {
     [remaining, setRemaining] = useState(0);
   const lock = useRef(false);
   const buy = request.action === "buy";
-  const quote = ticket?.summary;
   const activeTicket =
     ticket?.wallet === wallet.session?.wallet ? ticket : null;
+  const quote = activeTicket?.summary;
+  const quoteOnly = activeTicket?.quoteOnly || status.data?.canQuote;
+  const inspection = quote?.inspection;
 
   useEffect(() => {
     if (!ticket) return;
@@ -72,7 +74,14 @@ export function Trade({ request, onClose, onSubmitted }) {
   }
 
   async function execute() {
-    if (lock.current || !activeTicket || !accepted || !wallet.session) return;
+    if (
+      lock.current ||
+      !activeTicket ||
+      quoteOnly ||
+      !accepted ||
+      !wallet.session
+    )
+      return;
     if (activeTicket.expires <= Date.now()) {
       setTicket(null);
       setError("Review expired. Request a fresh quote.");
@@ -213,7 +222,7 @@ export function Trade({ request, onClose, onSubmitted }) {
         <p role="status">Checking trading availability…</p>
       ) : status.data?.requiresTestWallet ? (
         <WalletGate reason="Verify the wallet approved for this mainnet acceptance test." />
-      ) : !status.data?.canTrade ? (
+      ) : !status.data?.canTrade && !status.data?.canQuote ? (
         <div className="notice">
           <strong>Trading is currently unavailable.</strong>
           <p>
@@ -275,6 +284,53 @@ export function Trade({ request, onClose, onSubmitted }) {
                   protected sale floor {cents(quote.minPrice)}
                 </p>
               )}
+              {buy && quote.averagePrice != null && (
+                <p>Estimated average price {cents(quote.averagePrice)}.</p>
+              )}
+              {inspection && (
+                <details>
+                  <summary>Transaction and settlement details</summary>
+                  <dl className="receipt-list">
+                    <dt>Jupiter instruction</dt>
+                    <dd className="rules">
+                      {inspection.instruction} · {inspection.program}
+                    </dd>
+                    <dt>Wallet fee payer</dt>
+                    <dd className="rules">{inspection.feePayer}</dd>
+                    <dt>Network fee / total simulated SOL debit</dt>
+                    <dd>
+                      {inspection.networkFeeLamports} /{" "}
+                      {inspection.simulatedSolDebitLamports} lamports
+                    </dd>
+                    {buy && (
+                      <>
+                        <dt>Simulated USDC spend</dt>
+                        <dd>{usd(inspection.simulatedUsdcSpendMicros)}</dd>
+                      </>
+                    )}
+                    <dt>
+                      {buy ? "Order escrow" : "Wallet settlement account"}
+                    </dt>
+                    <dd className="rules">{inspection.destination}</dd>
+                    <dt>Settlement account owner and mint</dt>
+                    <dd className="rules">
+                      {inspection.destinationOwner} ·{" "}
+                      {inspection.settlementMint}
+                    </dd>
+                  </dl>
+                  {inspection.settlesLater && (
+                    <p>
+                      The keeper settles sale proceeds after a fill. The quote
+                      identifies the wallet token account.
+                    </p>
+                  )}
+                </details>
+              )}
+              {quoteOnly && (
+                <p className="notice">
+                  Unsigned review only. Submission is disabled.
+                </p>
+              )}
               {breakeven != null && (
                 <p>
                   Fee-adjusted breakeven {(breakeven * 100).toFixed(2)}%
@@ -293,27 +349,32 @@ export function Trade({ request, onClose, onSubmitted }) {
                 amount. Review the resolution rules and your wallet’s
                 transaction preview.
               </p>
-              <label className="trade-accept">
-                <input
-                  type="checkbox"
-                  checked={accepted}
-                  onChange={(event) => setAccepted(event.target.checked)}
-                />{" "}
-                I am eligible to trade and authorize this specific transaction.
-              </label>
+              {!quoteOnly && (
+                <label className="trade-accept">
+                  <input
+                    type="checkbox"
+                    checked={accepted}
+                    onChange={(event) => setAccepted(event.target.checked)}
+                  />{" "}
+                  I am eligible to trade and authorize this specific
+                  transaction.
+                </label>
+              )}
               <p>
                 {remaining
                   ? "Quote expires in " + remaining + " seconds."
                   : "Quote expired."}
               </p>
               <div className="actions">
-                <button
-                  className="button accent"
-                  disabled={!accepted || !remaining || busy}
-                  onClick={execute}
-                >
-                  {busy ? "Waiting for wallet…" : "Sign and submit"}
-                </button>
+                {!quoteOnly && (
+                  <button
+                    className="button accent"
+                    disabled={!accepted || !remaining || busy}
+                    onClick={execute}
+                  >
+                    {busy ? "Waiting for wallet…" : "Sign and submit"}
+                  </button>
+                )}
                 <button
                   className="button secondary"
                   disabled={busy}

@@ -62,13 +62,22 @@ try{
   assert.ok(portfolio.usdcMicros===null||portfolio.usdcMicros==="0");
   console.log(portfolio.solLamports===null?"PARTIAL: native SOL RPC returned no usable response":"PASS native SOL read");
   console.log(portfolio.usdcMicros===null?"PARTIAL: native USDC RPC returned no usable response":"PASS native USDC read");
-  if(process.argv.includes("--require-balances")){
-    assert.equal(portfolio.solLamports,0);
-    assert.equal(portfolio.usdcMicros,"0");
+  if(process.argv.includes("--probe-rpc")){
+    const probe=(await request("/v1/status?probe=rpc",{token:author.token})).data;
+    console.log("Worker Helius diagnostic:",JSON.stringify(probe));
+    if(process.argv.includes("--require-balances")){
+      assert.equal(probe.heliusMainnetVerified,true);
+      assert.equal(probe.solLamports,0);
+      assert.equal(probe.usdcMicros,"0");
+    }
   }
   if(process.argv.includes("--probe-provider")){
     const probe=(await request("/v1/status?probe=provider",{token:author.token})).data;
     console.log("Jupiter authenticated readiness:",probe.providerAccess);
+  }
+  if(process.argv.includes("--require-balances")){
+    assert.equal(portfolio.solLamports,0);
+    assert.equal(portfolio.usdcMicros,"0");
   }
   await request("/v1/trade/prepare",{method:"POST",token:author.token,body:{action:"buy"},expected:403});
   console.log("PASS signed session, replay rejection, live Jupiter wallet reads, missing-edition recovery and trade gate");

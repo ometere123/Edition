@@ -121,14 +121,14 @@ function Portfolio() {
                     {usd(thesis.budgetMicros)} planned · {thesis.legs.length}{" "}
                     legs
                   </p>
-                  <span className="yes">Open thesis →</span>
+                  <span className="text-link">Open thesis →</span>
                 </Link>
               ))}
             </div>
           ) : (
             <p className="empty">
               Save a thesis from an edition to find it here.{" "}
-              <Link href="/" className="yes">
+              <Link href="/" className="text-link">
                 Discover editions →
               </Link>
             </p>
@@ -175,7 +175,7 @@ function Portfolio() {
               ) : (
                 <p className="empty">
                   No positions returned on this page.{" "}
-                  <Link href="/markets" className="yes">
+                  <Link href="/markets" className="text-link">
                     Explore markets.
                   </Link>
                 </p>
@@ -265,7 +265,7 @@ function Portfolio() {
                     <p>{JSON.parse(r.quote).title}</p>
                     {r.signature && (
                       <a
-                        className="yes"
+                        className="text-link"
                         href={"https://solscan.io/tx/" + r.signature}
                         target="_blank"
                         rel="noreferrer"
@@ -314,7 +314,7 @@ function Portfolio() {
                   {entry.eventType} · {entry.status}{" "}
                   {entry.signature && (
                     <a
-                      className="yes"
+                      className="text-link"
                       href={"https://solscan.io/tx/" + entry.signature}
                       target="_blank"
                       rel="noreferrer"

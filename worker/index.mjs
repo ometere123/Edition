@@ -30,7 +30,15 @@ import {
   reconcilePositions,
   thesisDraft,
 } from "./theses.mjs";
-const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGkZwyTDt1v";
+import {
+  inspectTradeTransaction,
+  TOKEN_PROGRAM,
+  USDC_MINT as USDC,
+} from "./trade-review.mjs";
+
+const MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+const PUBLIC_MAINNET_RPC = "https://api.mainnet-beta.solana.com";
+let rpcNetworkCheck;
 const encoder = new TextEncoder();
 const json = (v, status = 200) =>
   Response.json(v, {
@@ -66,8 +74,17 @@ function country(req) {
 }
 function tradeAvailable(req, env) {
   return (
+    env.TRADING_QUOTE_ONLY !== "true" &&
     Boolean(env.JUPITER_API_KEY) &&
     allowedTrade(env.TRADING_ENABLED, env.ALLOWED_TRADE_COUNTRIES, country(req))
+  );
+}
+function quoteOnlyAvailable(req, env) {
+  return (
+    env.TRADING_QUOTE_ONLY === "true" &&
+    Boolean(env.TRADE_TEST_WALLET) &&
+    Boolean(env.JUPITER_API_KEY) &&
+    allowedTrade("true", env.ALLOWED_TRADE_COUNTRIES, country(req))
   );
 }
 function requireTrade(req, env) {
@@ -585,25 +602,38 @@ async function rpcRequest(url, method, params, source) {
   return null;
 }
 
-async function configuredMainnetRpc(value) {
-  let url;
+function standardHeliusUrl(value) {
   try {
-    url = new URL(value);
-    if (url.protocol !== "https:") return null;
-  } catch {
-    return null;
-  }
-  if (rpcNetworkCheck?.href === url.href && rpcNetworkCheck.expires > now())
+    const url = new URL(value);
+    if (
+      url.origin === "https://mainnet.helius-rpc.com" &&
+      url.pathname === "/" &&
+      !url.username &&
+      !url.password &&
+      !url.hash &&
+      url.searchParams.getAll("api-key").length === 1 &&
+      url.searchParams.get("api-key")?.trim()
+    ) {
+      return url.href;
+    }
+  } catch {}
+  return null;
+}
+
+async function configuredMainnetRpc(value) {
+  const url = standardHeliusUrl(value);
+  if (!url) return null;
+  if (rpcNetworkCheck?.href === url && rpcNetworkCheck.expires > now())
     return rpcNetworkCheck.value;
-  const result = await rpcRequest(url.href, "getGenesisHash", [], "configured");
+  const result = await rpcRequest(url, "getGenesisHash", [], "helius");
   const mainnet = result?.value === MAINNET_GENESIS;
   if (!mainnet)
     console.warn(
       "Configured Solana RPC mainnet genesis could not be confirmed",
     );
-  const resolved = mainnet ? url.href : null;
+  const resolved = mainnet ? url : null;
   rpcNetworkCheck = {
-    href: url.href,
+    href: url,
     expires: now() + (mainnet ? 3600000 : 60000),
     value: resolved,
   };
@@ -611,72 +641,114 @@ async function configuredMainnetRpc(value) {
 }
 
 async function rpc(env, method, params) {
-  const publicRpc = "https://api.mainnet-beta.solana.com";
   const configured = await configuredMainnetRpc(env.SOLANA_RPC_URL);
   const urls =
     method === "sendTransaction"
-      ? [configured ?? publicRpc]
-      : [...new Set([configured, publicRpc].filter(Boolean))];
+      ? [configured].filter(Boolean)
+      : [configured, PUBLIC_MAINNET_RPC].filter(Boolean);
   for (const url of urls) {
     const result = await rpcRequest(
       url,
       method,
       params,
-      url === publicRpc ? "public" : "configured",
+      url === PUBLIC_MAINNET_RPC ? "public" : "helius",
     );
     if (result) return result.value;
   }
-  if (method === "sendTransaction")
+  if (method === "sendTransaction") {
     fail(
       "Submission outcome is unknown. Check your wallet before retrying.",
       502,
       "submission_unknown",
     );
+  }
   fail("Solana RPC unavailable.", 503, "rpc_unavailable");
 }
 
-async function usdcBalance(env, wallet) {
-  try {
-    const result = await rpc(env, "getTokenAccountsByOwner", [
-      wallet,
-      { mint: USDC },
-      {
-        encoding: "base64",
-        dataSlice: { offset: 64, length: 8 },
-        commitment: "confirmed",
-      },
-    ]);
-    return result.value
-      .reduce(
-        (sum, account) =>
-          sum +
-          new DataView(from64(account.account.data[0]).buffer).getBigUint64(
-            0,
-            true,
-          ),
-        0n,
-      )
-      .toString();
-  } catch {
-    const result = await rpc(env, "getTokenAccountsByOwner", [
-      wallet,
-      { programId: TOKEN_PROGRAM },
-      { encoding: "jsonParsed", commitment: "confirmed" },
-    ]);
-    return result.value
-      .reduce((sum, account) => {
-        const token = account.account?.data?.parsed?.info;
-        if (!token || token.owner !== wallet)
-          throw new Error("Unexpected Solana token account");
-        return token.mint === USDC
-          ? sum + BigInt(token.tokenAmount.amount)
-          : sum;
-      }, 0n)
-      .toString();
+function nativeLamports(result) {
+  return Number.isSafeInteger(result?.value) && result.value >= 0
+    ? result.value
+    : null;
+}
+
+function usdcFromTokenAccounts(result, wallet) {
+  if (!Array.isArray(result?.value)) return null;
+  const keys = new Set();
+  let sum = 0n;
+  for (const entry of result.value) {
+    const token = entry.account?.data?.parsed?.info;
+    if (
+      typeof entry.pubkey !== "string" ||
+      keys.has(entry.pubkey) ||
+      entry.account?.owner !== TOKEN_PROGRAM ||
+      token?.owner !== wallet ||
+      typeof token.mint !== "string"
+    )
+      return null;
+    keys.add(entry.pubkey);
+    if (token.mint !== USDC) continue;
+    const amount = token.tokenAmount;
+    if (
+      amount?.decimals !== 6 ||
+      typeof amount.amount !== "string" ||
+      !/^\d{1,20}$/.test(amount.amount)
+    )
+      return null;
+    sum += BigInt(amount.amount);
   }
+  return sum.toString();
+}
+
+async function probeNativeWallet(url, wallet, source) {
+  const options = { commitment: "confirmed", encoding: "jsonParsed" };
+  const [sol, token] = await Promise.all([
+    rpcRequest(
+      url,
+      "getBalance",
+      [wallet, { commitment: "confirmed" }],
+      source,
+    ),
+    rpcRequest(
+      url,
+      "getTokenAccountsByOwner",
+      [wallet, { mint: USDC }, options],
+      source,
+    ),
+  ]);
+  const solLamports = nativeLamports(sol?.value);
+  let usdcMicros = usdcFromTokenAccounts(token?.value, wallet);
+  if (usdcMicros === null) {
+    const program = await rpcRequest(
+      url,
+      "getTokenAccountsByOwner",
+      [wallet, { programId: TOKEN_PROGRAM }, options],
+      source,
+    );
+    usdcMicros = usdcFromTokenAccounts(program?.value, wallet);
+  }
+  return { solLamports, usdcMicros };
+}
+
+async function nativeWalletBalances(env, wallet) {
+  const configured = await configuredMainnetRpc(env.SOLANA_RPC_URL);
+  const preferred = configured
+    ? await probeNativeWallet(configured, wallet, "helius")
+    : null;
+  if (preferred?.solLamports != null && preferred.usdcMicros != null)
+    return preferred;
+  const fallback = await probeNativeWallet(
+    PUBLIC_MAINNET_RPC,
+    wallet,
+    "public",
+  );
+  return {
+    solLamports: preferred?.solLamports ?? fallback.solLamports,
+    usdcMicros: preferred?.usdcMicros ?? fallback.usdcMicros,
+  };
 }
 async function prepareTrade(req, env, ctx) {
-  requireTrade(req, env);
+  const quoteOnly = quoteOnlyAvailable(req, env) && !tradeAvailable(req, env);
+  if (!quoteOnly) requireTrade(req, env);
   const wallet = await user(req, env);
   requireTradeWallet(env, wallet);
   const b = await body(req);
@@ -735,9 +807,10 @@ async function prepareTrade(req, env, ctx) {
         502,
         "quote_mismatch",
       );
-    const cost = micros(d.order.orderCostUsd),
+    const cost = micros(d.order.orderCostUsd, { min: 1 }),
       fee = micros(d.order.estimatedTotalFeeUsd),
-      maxPrice = micros(d.order.maxBuyPriceUsd, { min: 1, max: 1000000 });
+      maxPrice = micros(d.order.maxBuyPriceUsd, { min: 1, max: 1000000 }),
+      contractsMicro = micros(d.order.contractsMicro, { min: 1 });
     if (
       cost === null ||
       fee === null ||
@@ -756,6 +829,10 @@ async function prepareTrade(req, env, ctx) {
       title: m.title,
       isYes: b.isYes,
       depositAmount: amount,
+      averagePrice:
+        contractsMicro == null
+          ? null
+          : Math.round((cost * 1e6) / contractsMicro),
       cost,
       fee,
       maxPrice,
@@ -859,11 +936,34 @@ async function prepareTrade(req, env, ctx) {
       fail("Provider execution context missing.", 502);
     context = d.execution.context;
   }
-  const id = crypto.randomUUID().replace(/-/g, ""),
-    expires = now() + 60000,
-    orderKey = action === "claim" ? null : address(d.order?.orderPubkey);
+  const orderKey = action === "claim" ? null : address(d.order?.orderPubkey);
   if (action !== "claim" && d.executionModel === "atomic_swap")
     fail("Atomic swap venues are not supported by this release.", 409);
+  const helius = await configuredMainnetRpc(env.SOLANA_RPC_URL);
+  if (!helius)
+    fail(
+      "A verified mainnet Helius RPC is required to inspect this quote.",
+      503,
+      "rpc_unavailable",
+    );
+  const inspection = await inspectTradeTransaction(d, {
+    action,
+    wallet,
+    summary,
+    rpc: async (method, params) =>
+      (await rpcRequest(helius, method, params, "helius"))?.value,
+  });
+  summary = { ...summary, inspection };
+  const expires = now() + 60000;
+  if (quoteOnly)
+    return {
+      quoteOnly: true,
+      summary,
+      expires,
+      orderKey,
+      network: "mainnet-beta",
+    };
+  const id = crypto.randomUUID().replace(/-/g, "");
   const insert = db(
     env,
     "INSERT INTO trade_tickets(id,wallet,action,unsigned_tx,context,order_key,quote,expires) VALUES(?,?,?,?,?,?,?,?)",
@@ -920,10 +1020,19 @@ async function executeTrade(req, env) {
     fail("Explicit trade review acceptance required.", 400);
   await checkSignedTransaction(ticket.unsigned_tx, b.signedTransaction, wallet);
   const review = JSON.parse(ticket.quote);
+  if (!review.inspection || review.inspection.feePayer !== wallet)
+    fail(
+      "Request a newly inspected quote before signing.",
+      409,
+      "quote_expired",
+    );
+  const height = await rpc(env, "getBlockHeight", [
+    { commitment: "confirmed" },
+  ]);
   if (
+    !Number.isSafeInteger(height) ||
     !Number.isSafeInteger(review.lastValidBlockHeight) ||
-    (await rpc(env, "getBlockHeight", [{ commitment: "confirmed" }])) >
-      review.lastValidBlockHeight
+    height > review.lastValidBlockHeight
   ) {
     fail(
       "The Solana blockhash expired. Request a new review.",
@@ -1030,7 +1139,8 @@ async function handle(req, env, ctx) {
       network: "mainnet-beta",
       database,
       providerKeyConfigured: Boolean(env.JUPITER_API_KEY),
-      tradingEnabled: env.TRADING_ENABLED === "true",
+      tradingEnabled:
+        env.TRADING_ENABLED === "true" && env.TRADING_QUOTE_ONLY !== "true",
       note: "Configuration status, not proof of a filled trade.",
     });
   }
@@ -1060,9 +1170,28 @@ async function handle(req, env, ctx) {
       });
     }
   }
+  if (
+    method === "GET" &&
+    path === "/v1/status" &&
+    url.searchParams.get("probe") === "rpc"
+  ) {
+    const wallet = await user(req, env);
+    await throttle(req, env, "rpc_probe", 4);
+    const configured = await configuredMainnetRpc(env.SOLANA_RPC_URL);
+    return json({
+      bindingPresent: Boolean(env.SOLANA_RPC_URL),
+      standardHelius: Boolean(standardHeliusUrl(env.SOLANA_RPC_URL)),
+      heliusMainnetVerified: Boolean(configured),
+      ...(configured
+        ? await probeNativeWallet(configured, wallet, "helius")
+        : { solLamports: null, usdcMicros: null }),
+    });
+  }
   if (method === "GET" && path === "/v1/status") {
     const eligible = tradeAvailable(req, env);
-    const testAccess = eligible && Boolean(env.TRADE_TEST_WALLET);
+    const reviewOnly = !eligible && quoteOnlyAvailable(req, env);
+    const testAccess =
+      reviewOnly || (eligible && Boolean(env.TRADE_TEST_WALLET));
     const wallet =
       testAccess && req.headers.has("Authorization")
         ? await user(req, env)
@@ -1070,6 +1199,7 @@ async function handle(req, env, ctx) {
     return json({
       country: country(req),
       canTrade: eligible && (!testAccess || wallet === env.TRADE_TEST_WALLET),
+      canQuote: reviewOnly && wallet === env.TRADE_TEST_WALLET,
       requiresTestWallet: testAccess && !wallet,
       network: "mainnet-beta",
       provider: "Jupiter Prediction",
@@ -1156,24 +1286,20 @@ async function handle(req, env, ctx) {
     const results = await Promise.allSettled([
       publicWalletRead("/positions" + q),
       publicWalletRead("/orders" + q),
-      rpc(env, "getBalance", [wallet, { commitment: "confirmed" }]),
-      usdcBalance(env, wallet),
+      nativeWalletBalances(env, wallet),
     ]);
     const arr = (i) =>
       results[i].status === "fulfilled" && Array.isArray(results[i].value.data)
         ? results[i].value.data
         : null;
-    const sol =
-      results[2].status === "fulfilled" &&
-      Number.isSafeInteger(results[2].value?.value)
-        ? results[2].value.value
-        : null;
-    const usdc = results[3].status === "fulfilled" ? results[3].value : null;
+    const balances =
+      results[2].status === "fulfilled"
+        ? results[2].value
+        : { solLamports: null, usdcMicros: null };
     return json({
       positions: arr(0),
       orders: arr(1),
-      solLamports: sol,
-      usdcMicros: usdc,
+      ...balances,
       page,
       observedAt: now(),
     });

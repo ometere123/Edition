@@ -75,7 +75,8 @@ test("Fill mapping requires exact identity and verified fractional units; duplic
 });
 
 test("Trading fixture enforces funding bounds, signer, eligibility, expiry, and single submission under uncertainty", async t=>{
-  const {encode58,to64}=await import("../worker/domain.mjs");
+  const {decode58,encode58,to64}=await import("../worker/domain.mjs");
+  const {TOKEN_PROGRAM,USDC_MINT}=await import("../worker/trade-review.mjs");
   const app=testWorker();
   t.after(app.close);
   const {request,env}=app;
@@ -83,38 +84,62 @@ test("Trading fixture enforces funding bounds, signer, eligibility, expiry, and 
   env.TRADING_ENABLED="true";
   env.ALLOWED_TRADE_COUNTRIES="NZ";
   env.JUPITER_API_KEY="fixture-only";
-  const orderKey=(await testWallet()).address;
-  const position=(await testWallet()).address;
+  env.SOLANA_RPC_URL="https://mainnet.helius-rpc.com/?api-key=trade-fixture";
   const body={action:"buy",marketId:app.markets[0].marketId,isYes:true,depositAmount:5_000_000};
-  const message=new Uint8Array(3+1+32+32+1);
-  message.set([1,0,0,1]);
-  message.set(owner.publicKey,4);
-  message.set(new Uint8Array(32).fill(7),36);
+  const keys = [owner.address,...Array.from({length:7},(_,i)=>encode58(new Uint8Array(32).fill(20+i))),
+    TOKEN_PROGRAM,"ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL","11111111111111111111111111111111","3ZZuTbwC6aJbvteyVxXUS7gtFYdf7AuXeitx6VyvjvUp"];
+  const [,position,orderKey,walletToken,escrow]=keys;
+  const blockhash=new Uint8Array(32).fill(7);
+  const table=new Uint8Array(32).fill(31);
+  const data=Buffer.from("96ed113d3bc07c34","hex");
+  const message=Uint8Array.from([128,1,0,4,keys.length,...keys.flatMap(key=>Array.from(decode58(key))),...blockhash,
+    1,11,13,0,0,6,7,1,2,5,3,12,4,8,9,10,data.length,...data,1,...table,0,1,0]);
   const raw=new Uint8Array(65+message.length);
   raw[0]=1;raw.set(message,65);
   const quote={
     transaction:to64(raw),
-    txMeta:{blockhash:encode58(message.slice(36,68)),lastValidBlockHeight:750},
+    txMeta:{blockhash:encode58(blockhash),lastValidBlockHeight:750},
     execution:{context:{type:"create_order"}},executionModel:"keeper",
     order:{isBuy:true,isYes:true,marketId:body.marketId,userPubkey:owner.address,
-      positionPubkey:position,orderPubkey:orderKey,orderCostUsd:"4900000",estimatedTotalFeeUsd:"100000",maxBuyPriceUsd:"510000",
+      positionPubkey:position,orderPubkey:orderKey,orderAtaPubkey:escrow,orderCostUsd:"4900000",estimatedTotalFeeUsd:"100000",maxBuyPriceUsd:"510000",
       contractsMicro:"9500000",payoutUsd:"9500000"}
   };
   let submissions=0;
   let height=700;
+  let badDestination=false;
+  const token=(owner,amount)=>({owner:TOKEN_PROGRAM,data:{parsed:{info:{owner,mint:USDC_MINT,tokenAmount:{amount}}}}});
+  const accountStates=(addresses,after)=>addresses.map(address=>{
+    if(address===owner.address)return {lamports:after?995_000:1_000_000};
+    if(address===walletToken)return token(owner.address,after?"0":"5000000");
+    if(address===escrow&&after)return token(badDestination?owner.address:orderKey,"5000000");
+    return null;
+  });
   t.mock.method(globalThis,"fetch",async (input,options)=>{
     const url=new URL(input);
     if(url.pathname.endsWith("/trading-status"))return Response.json({trading_active:true});
     if(url.pathname.endsWith("/orders")&&options.method==="POST")return Response.json(quote);
     if(url.pathname.endsWith("/execute")&&options.method==="POST"){submissions++;throw new TypeError("Lost provider acknowledgement");}
-    if(url.origin==="https://api.mainnet-beta.solana.com"&&JSON.parse(options.body).method==="getBlockHeight")return Response.json({result:height});
+    if(url.hostname==="mainnet.helius-rpc.com"){
+      const {method,params}=JSON.parse(options.body);
+      const results={
+        getGenesisHash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+        getBlockHeight:height,getSignatureStatuses:{value:[null]},getFeeForMessage:{value:5000},
+        getMultipleAccounts:method==="getMultipleAccounts"?{value:params[1].encoding==="base64"?
+          [{owner:"AddressLookupTab1e1111111111111111111111111",data:[
+            Buffer.concat([Buffer.from([1]),Buffer.alloc(55),Buffer.from(decode58(USDC_MINT))]).toString("base64"),
+            "base64"
+          ]}]:accountStates(params[0],false)}:null,
+        simulateTransaction:method==="simulateTransaction"?{value:{err:null,accounts:accountStates(params[1].accounts.addresses,true)}}:null,
+      };
+      return Response.json({result:results[method]});
+    }
     return app.downstream(input,options);
   });
   const session=await app.login(owner);
   const origin="http://localhost:3000";
   const send=async (endpoint,payload,country="NZ")=>{
     const req=new Request("https://edition-fixture.test/v1/trade/"+endpoint,{
-      method:"POST",headers:{Origin:origin,"Content-Type":"application/json",Authorization:"Bearer "+session.token},body:JSON.stringify(payload)
+      method:"POST",headers:{Origin:origin,"Content-Type":"application/json",Authorization:"Bearer "+session.token,"CF-Connecting-IP":env.TRADING_QUOTE_ONLY==="true"?"192.0.2.2":"192.0.2.1"},body:JSON.stringify(payload)
     });
     Object.defineProperty(req,"cf",{value:{country}});
     const response=await app.handle(req);
@@ -126,6 +151,22 @@ test("Trading fixture enforces funding bounds, signer, eligibility, expiry, and 
   quote.order.estimatedTotalFeeUsd="100001";
   assert.equal((await send("prepare",body)).status,409);
   quote.order.estimatedTotalFeeUsd="100000";
+  badDestination=true;
+  assert.equal((await send("prepare",body)).data.error.code,"transaction_review_failed");
+  badDestination=false;
+  env.TRADING_ENABLED="false";
+  env.TRADING_QUOTE_ONLY="true";
+  env.TRADE_TEST_WALLET=owner.address;
+  const {data:unsigned}=await send("prepare",body);
+  assert.equal(unsigned.quoteOnly,true);
+  assert.equal(unsigned.summary.inspection.destination,escrow);
+  assert.equal(unsigned.transaction,undefined);
+  assert.equal(unsigned.ticket,undefined);
+  assert.equal((await send("execute",{})).status,403);
+  env.TRADING_ENABLED="true";
+  assert.equal((await send("execute",{})).status,403);
+  env.TRADING_ENABLED="true";
+  env.TRADING_QUOTE_ONLY="false";
   const {data:review}=await send("prepare",body);
   assert.equal(review.orderKey,orderKey);
   const signed=raw.slice();
@@ -162,4 +203,45 @@ test("reconciled P&L requires an isolated position and confirmed exit evidence",
     filledContractsMicro:"5000000",netProceedsUsd:"3200000"};
   assert.equal(reconcilePositions({...args,events:[buy,sell],positions:[]})[0].state,"unreconciled");
   assert.equal(reconcilePositions({...args,events:[buy,sell],positions:[],confirmed:new Set([sell.signature])})[0].realized,1_180_000);
+});
+
+test("Worker reads native SOL and exact USDC through the configured standard Helius RPC", async t => {
+  const app = testWorker();
+  t.after(app.close);
+  const owner = await testWallet();
+  app.env.SOLANA_RPC_URL = "https://mainnet.helius-rpc.com/?api-key=test-fixture";
+  const calls = [];
+  const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const tokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+  const account = (pubkey, amount) => ({
+    pubkey, account: {owner: tokenProgram, data: {parsed: {info: {owner: owner.address, mint, tokenAmount: {amount, decimals: 6}}}}}
+  });
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    const url = new URL(input);
+    if (url.hostname !== "mainnet.helius-rpc.com") {
+      assert.notEqual(url.hostname, "api.mainnet-beta.solana.com", "a healthy Helius binding must serve the wallet");
+      return app.downstream(input, options);
+    }
+    assert.equal(url.searchParams.get("api-key"), "test-fixture");
+    const {method, params} = JSON.parse(options.body);
+    calls.push(method);
+    if (method !== "getGenesisHash") assert.equal(params[0], owner.address);
+    if (method === "getTokenAccountsByOwner") {
+      assert.equal(params[1].mint, mint);
+      assert.equal(params[2].encoding, "jsonParsed");
+    }
+    const results = {
+      getGenesisHash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+      getBalance: {value: 7_650_321},
+      getTokenAccountsByOwner: {value: [account("first-token-account", "2"), account("second-token-account", "1234567")]}
+    };
+    return Response.json({jsonrpc:"2.0", id:1, result:results[method]});
+  });
+  const {token} = await app.login(owner);
+  assert.equal((await app.request("/v1/status?probe=rpc")).status, 401);
+  const probe = (await app.request("/v1/status?probe=rpc", {token})).data;
+  assert.deepEqual(probe, {bindingPresent:true, standardHelius:true, heliusMainnetVerified:true, solLamports:7_650_321, usdcMicros:"1234569"});
+  const portfolio = (await app.request("/v1/portfolio", {token})).data;
+  assert.deepEqual([portfolio.solLamports, portfolio.usdcMicros], [probe.solLamports, probe.usdcMicros]);
+  assert.equal(calls.filter(method => method === "getGenesisHash").length, 1);
 });

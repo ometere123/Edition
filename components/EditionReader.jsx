@@ -476,7 +476,7 @@ export function Reader({
             {ed.sources.map((s, i) => (
               <p key={i}>
                 <a
-                  className="yes"
+                  className="text-link"
                   href={s.url}
                   target="_blank"
                   rel="noopener noreferrer"

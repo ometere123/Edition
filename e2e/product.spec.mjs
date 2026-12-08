@@ -23,3 +23,16 @@ test("home and wallet picker pass automated accessibility checks at mobile width
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(wallet).toBeFocused();
 });
+
+test("homepage publishes a canonical URL and renderable social image",async({page})=>{
+  await page.goto("/");
+  const canonical=new URL(await page.locator('link[rel="canonical"]').getAttribute("href"));
+  expect(canonical.pathname).toBe("/");
+  const image=new URL(await page.locator('meta[property="og:image"]').getAttribute("content"));
+  expect(image.origin).toBe(canonical.origin);
+  const response=await page.request.get(image.pathname+image.search);
+  expect(response.ok()).toBeTruthy();
+  expect(response.headers()["content-type"]).toBe("image/png");
+  const png=await response.body();
+  expect([png.readUInt32BE(16),png.readUInt32BE(20)]).toEqual([1200,630]);
+});
