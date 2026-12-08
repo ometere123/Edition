@@ -68,6 +68,14 @@ async function request(path, { method = "GET", payload, apiKey } = {}) {
       typeof data?.message === "string"
         ? data.message.slice(0, 250)
         : "Jupiter rejected the request.";
+    // Request IDs let the owner match a rejection to Developer Platform logs.
+    console.warn(
+      "Jupiter rejected request",
+      response.status,
+      code,
+      response.headers.get("x-api-gateway-request-id") ?? "",
+      typeof data?.request_id === "string" ? data.request_id : "",
+    );
     fail(
       message,
       response.status >= 500 ? 502 : response.status === 404 ? 404 : 400,

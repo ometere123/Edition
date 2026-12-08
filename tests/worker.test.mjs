@@ -104,7 +104,7 @@ test("Trading fixture enforces funding bounds, signer, eligibility, expiry, and 
       positionPubkey:position,orderPubkey:orderKey,orderAtaPubkey:escrow,orderCostUsd:"4900000",estimatedTotalFeeUsd:"100000",maxBuyPriceUsd:"510000",
       contractsMicro:"9500000",payoutUsd:"9500000"}
   };
-  let submissions=0;
+  let submissions=0,orderCalls=0;
   let height=700;
   let badDestination=false;
   const token=(owner,amount)=>({owner:TOKEN_PROGRAM,data:{parsed:{info:{owner,mint:USDC_MINT,tokenAmount:{amount}}}}});
@@ -117,7 +117,7 @@ test("Trading fixture enforces funding bounds, signer, eligibility, expiry, and 
   t.mock.method(globalThis,"fetch",async (input,options)=>{
     const url=new URL(input);
     if(url.pathname.endsWith("/trading-status"))return Response.json({trading_active:true});
-    if(url.pathname.endsWith("/orders")&&options.method==="POST")return Response.json(quote);
+    if(url.pathname.endsWith("/orders")&&options.method==="POST"){orderCalls++;return Response.json(quote);}
     if(url.pathname.endsWith("/execute")&&options.method==="POST"){submissions++;throw new TypeError("Lost provider acknowledgement");}
     if(url.hostname==="mainnet.helius-rpc.com"){
       const {method,params}=JSON.parse(options.body);
@@ -137,9 +137,10 @@ test("Trading fixture enforces funding bounds, signer, eligibility, expiry, and 
   });
   const session=await app.login(owner);
   const origin="http://localhost:3000";
-  const send=async (endpoint,payload,country="NZ")=>{
+  let sourceIp=0;
+  const send=async (endpoint,payload,country="NZ",fresh=false)=>{
     const req=new Request("https://edition-fixture.test/v1/trade/"+endpoint,{
-      method:"POST",headers:{Origin:origin,"Content-Type":"application/json",Authorization:"Bearer "+session.token,"CF-Connecting-IP":env.TRADING_QUOTE_ONLY==="true"?"192.0.2.2":"192.0.2.1"},body:JSON.stringify(payload)
+      method:"POST",headers:{Origin:origin,"Content-Type":"application/json",Authorization:"Bearer "+session.token,"CF-Connecting-IP":fresh?"198.51.100."+(++sourceIp):env.TRADING_QUOTE_ONLY==="true"?"192.0.2.2":"192.0.2.1"},body:JSON.stringify(payload)
     });
     Object.defineProperty(req,"cf",{value:{country}});
     const response=await app.handle(req);
@@ -169,6 +170,34 @@ test("Trading fixture enforces funding bounds, signer, eligibility, expiry, and 
   env.TRADING_QUOTE_ONLY="false";
   const {data:review}=await send("prepare",body);
   assert.equal(review.orderKey,orderKey);
+  // Browser-originated quotes: disabled by default, then untrusted when enabled.
+  const providerCalls=orderCalls;
+  const clientBody={...body,providerQuote:structuredClone(quote)};
+  assert.equal((await send("prepare",clientBody,"NZ",true)).data.error.code,"client_quotes_disabled");
+  env.CLIENT_ORDER_QUOTES="true";
+  assert.equal((await send("prepare",{...body,providerQuote:"x"},"NZ",true)).data.error.code,"quote_mismatch");
+  for(const mutate of [
+    q=>{q.order.marketId="POLY-OTHER";},
+    q=>{q.order.userPubkey=encode58(new Uint8Array(32).fill(99));},
+    q=>{q.order.isYes=false;},
+    q=>{q.order.estimatedTotalFeeUsd="100001";},
+    q=>{q.txMeta.blockhash=encode58(new Uint8Array(32).fill(8));},
+  ]){
+    const forged=structuredClone(quote);mutate(forged);
+    const result=await send("prepare",{...body,providerQuote:forged},"NZ",true);
+    assert.ok(result.status>=400&&!result.data.ticket,JSON.stringify(result.data));
+  }
+  badDestination=true;
+  assert.equal((await send("prepare",clientBody,"NZ",true)).data.error.code,"transaction_review_failed");
+  badDestination=false;
+  const direct=await send("prepare",clientBody,"NZ",true);
+  assert.equal(direct.status,200);
+  assert.equal(direct.data.orderKey,orderKey);
+  assert.equal(direct.data.summary.inspection.destination,escrow);
+  assert.equal(orderCalls,providerCalls,"Worker must not call the regionally gated order endpoint for browser quotes");
+  assert.equal((await send("prepare",{...body,action:"sell",positionPubkey:position,providerQuote:quote},"NZ",true)).data.ticket,undefined);
+  assert.equal((await request("/v1/status",{token:session.token})).data.clientQuotes,true);
+  delete env.CLIENT_ORDER_QUOTES;
   const signed=raw.slice();
   signed.set(await owner.sign(message),1);
   const payload={ticket:review.ticket,signedTransaction:to64(signed),accepted:true};

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api, usd, cents } from "../lib/api";
 import { useWallet, WalletGate } from "../lib/wallet";
+import { requestBuyQuote } from "../lib/jupiter-client";
 import { useResource } from "./common";
 import { Dialog } from "./Dialog";
 import { usdToMicros } from "../worker/domain.mjs";
@@ -59,6 +60,16 @@ export function Trade({ request, onClose, onSubmitted }) {
               : {}),
           }
         : { action: request.action, positionPubkey: request.position.pubkey };
+      if (buy && status.data?.clientQuotes) {
+        body.providerQuote = (
+          await requestBuyQuote({
+            owner: wallet.session.wallet,
+            marketId: body.marketId,
+            isYes: body.isYes,
+            depositAmount: body.depositAmount,
+          })
+        ).quote;
+      }
       const review = await api("/v1/trade/prepare", {
         method: "POST",
         token: wallet.session.token,
@@ -66,7 +77,11 @@ export function Trade({ request, onClose, onSubmitted }) {
       });
       setTicket({ ...review, wallet: wallet.session.wallet });
     } catch (failure) {
-      setError(failure.message);
+      setError(
+        failure.requestId
+          ? failure.message + " (Jupiter request " + failure.requestId + ")"
+          : failure.message,
+      );
     } finally {
       lock.current = false;
       setBusy(false);

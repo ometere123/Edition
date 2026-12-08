@@ -788,14 +788,31 @@ async function prepareTrade(req, env, ctx) {
       m.provider !== "polymarket"
     )
       fail("Market unavailable for a new buy.", 409);
-    d = await upstream(env, "/orders", "POST", {
-      ownerPubkey: wallet,
-      marketId: id,
-      isYes: b.isYes,
-      isBuy: true,
-      depositAmount: String(amount),
-      depositMint: USDC,
-    });
+    if (b.providerQuote !== undefined) {
+      // The browser requested this order from Jupiter directly so Jupiter
+      // evaluated the visitor's own network location, not this Worker's
+      // Cloudflare egress address. The payload is untrusted: every check below
+      // (order identity, budget, fee payer, program, destination, simulation)
+      // still runs, and the user must still sign the inspected transaction.
+      if (env.CLIENT_ORDER_QUOTES !== "true")
+        fail("Browser-supplied quotes are not enabled.", 403, "client_quotes_disabled");
+      if (
+        typeof b.providerQuote !== "object" ||
+        b.providerQuote === null ||
+        Array.isArray(b.providerQuote)
+      )
+        fail("Provider quote is malformed.", 400, "quote_mismatch");
+      d = b.providerQuote;
+    } else {
+      d = await upstream(env, "/orders", "POST", {
+        ownerPubkey: wallet,
+        marketId: id,
+        isYes: b.isYes,
+        isBuy: true,
+        depositAmount: String(amount),
+        depositMint: USDC,
+      });
+    }
     if (
       d.order?.isBuy !== true ||
       d.order?.isYes !== b.isYes ||
@@ -1205,6 +1222,7 @@ async function handle(req, env, ctx) {
       provider: "Jupiter Prediction",
       minBuyMicros: 5000000,
       maxBuyMicros: 100000000,
+      clientQuotes: env.CLIENT_ORDER_QUOTES === "true",
     });
   }
   if (method === "GET" && path === "/v1/markets") {
