@@ -25,4 +25,6 @@ The editorial feature is backed by the deployed D1 record at [One print, two dec
 - **Financial utility.** Compare conviction on the selected side with the displayed ask, model conditional payouts, and save allocations. The gated order flow uses a fresh Jupiter quote and ties settlement evidence to the saved thesis.
 - **Technical quality.** Mainnet Jupiter market reads, a verified wallet challenge flow, independently tracked Solana and keeper status, additive migrations, and reproducible tests.
 
+Latest live public-chain re-check (8 Dec 2026, 6 transactions: 6 matched, 0 failures) is recorded in the verification doc; it is separate from the earlier 52-transaction analysis. Funded trading is not demonstrated and `TRADING_ENABLED` is `false`.
+
 [Verification results and limitations](VERIFICATION.md)
