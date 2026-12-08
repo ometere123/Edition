@@ -58,15 +58,20 @@ try{
   const portfolio=(await request("/v1/portfolio",{token:author.token})).data;
   assert.deepEqual(portfolio.positions,[]);
   assert.deepEqual(portfolio.orders,[]);
-  assert.equal(portfolio.solLamports,0);
+  assert.ok(portfolio.solLamports===null||portfolio.solLamports===0);
   assert.ok(portfolio.usdcMicros===null||portfolio.usdcMicros==="0");
+  console.log(portfolio.solLamports===null?"PARTIAL: native SOL RPC returned no usable response":"PASS native SOL read");
   console.log(portfolio.usdcMicros===null?"PARTIAL: native USDC RPC returned no usable response":"PASS native USDC read");
+  if(process.argv.includes("--require-balances")){
+    assert.equal(portfolio.solLamports,0);
+    assert.equal(portfolio.usdcMicros,"0");
+  }
   if(process.argv.includes("--probe-provider")){
     const probe=(await request("/v1/status?probe=provider",{token:author.token})).data;
     console.log("Jupiter authenticated readiness:",probe.providerAccess);
   }
   await request("/v1/trade/prepare",{method:"POST",token:author.token,body:{action:"buy"},expected:403});
-  console.log("PASS signed session, replay rejection, live wallet/RPC reads, missing-edition recovery and trade gate");
+  console.log("PASS signed session, replay rejection, live Jupiter wallet reads, missing-edition recovery and trade gate");
 
   if(write||editorial){
     const items=editorial?[
